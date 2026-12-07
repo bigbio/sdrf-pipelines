@@ -16,8 +16,8 @@ TESTS_DIR = Path(__file__).parent
 def test_min_columns_ms_proteomics_schema():
     """Test validation with ontology checking on a file with valid ontology terms.
 
-    The error.sdrf.tsv file has 7 structural errors at ERROR level (column order,
-    missing columns including comment[technical replicate] which is now required).
+    The error.sdrf.tsv file has 6 structural errors at ERROR level (column order,
+    missing required columns). Since v2.0.0 the replicate columns are recommended, not required.
     Ontology validation adds warnings for terms not found in ontology lists.
     """
     registry = SchemaRegistry()  # Default registry, but users can create their own
@@ -25,9 +25,9 @@ def test_min_columns_ms_proteomics_schema():
     test_file = TESTS_DIR / "data/generic/error.sdrf.tsv"
     sdrf_df = SDRFDataFrame(read_sdrf(test_file))
     errors = validator.validate(sdrf_df, "ms-proteomics", skip_ontology=False)
-    # 7 structural errors at ERROR level, plus ontology warnings
+    # 6 structural errors at ERROR level, plus ontology warnings
     error_only = [e for e in errors if e.error_type == logging.ERROR]
-    assert len(error_only) == 7
+    assert len(error_only) == 6
 
 
 def test_min_columns_ms_proteomics_schema_skip_ontology():
@@ -37,8 +37,9 @@ def test_min_columns_ms_proteomics_schema_skip_ontology():
     test_file = TESTS_DIR / "data/generic/error.sdrf.tsv"
     sdrf_df = SDRFDataFrame(read_sdrf(test_file))
     errors = validator.validate(sdrf_df, "ms-proteomics", skip_ontology=True)
-    # Without ontology validation, we expect fewer errors
-    assert len(errors) == 7
+    # Without ontology validation, only the structural errors remain
+    error_only = [e for e in errors if e.error_type == logging.ERROR]
+    assert len(error_only) == 6
 
 
 def test_min_columns_with_reduced_columns():
@@ -69,17 +70,18 @@ def test_min_columns_with_reduced_columns():
     # Check error counts by code (more robust than checking exact messages)
     assert manifest.count_by_code(ErrorCode.TRAILING_WHITESPACE_COLUMN_NAME) == 1
     assert manifest.count_by_code(ErrorCode.TRAILING_WHITESPACE) == 1
-    assert manifest.count_by_code(ErrorCode.MISSING_REQUIRED_COLUMN) == 6
+    assert manifest.count_by_code(ErrorCode.MISSING_REQUIRED_COLUMN) == 4
     assert manifest.count_by_code(ErrorCode.PATTERN_MISMATCH) == 1
 
     # Check that specific columns are flagged as missing
     missing_col_errors = manifest.filter_by_code(ErrorCode.MISSING_REQUIRED_COLUMN)
     missing_columns = {e.column for e in missing_col_errors}
-    assert "characteristics[biological replicate]" in missing_columns
+    # Replicate columns are recommended since v2.0.0, so they are not missing *required* columns
+    assert "characteristics[biological replicate]" not in missing_columns
     assert "technology type" in missing_columns
     assert "comment[data file]" in missing_columns
     assert "characteristics[disease]" in missing_columns
-    assert "comment[technical replicate]" in missing_columns
+    assert "comment[technical replicate]" not in missing_columns
     assert "characteristics[sex]" in missing_columns
 
     # Check that age pattern validation failed
@@ -89,7 +91,7 @@ def test_min_columns_with_reduced_columns():
 
     # Total errors (only count ERROR level, not warnings)
     error_only = [e for e in errors if e.error_type == logging.ERROR]
-    assert len(error_only) == 9
+    assert len(error_only) == 7
 
 
 @pytest.mark.ontology
@@ -120,7 +122,7 @@ def test_min_columns_with_reduced_columns_with_ontology():
     # Structure errors
     assert manifest.count_by_code(ErrorCode.TRAILING_WHITESPACE_COLUMN_NAME) == 1
     assert manifest.count_by_code(ErrorCode.TRAILING_WHITESPACE) == 1
-    assert manifest.count_by_code(ErrorCode.MISSING_REQUIRED_COLUMN) == 6
+    assert manifest.count_by_code(ErrorCode.MISSING_REQUIRED_COLUMN) == 4
 
     # Pattern errors
     assert manifest.count_by_code(ErrorCode.PATTERN_MISMATCH) == 1
@@ -133,7 +135,7 @@ def test_min_columns_with_reduced_columns_with_ontology():
     assert "characteristics[organism]" in ontology_columns
     assert "characteristics[organism part]" in ontology_columns
 
-    # Total errors (10 errors + 1 warning for organism part)
+    # Total errors (8 errors + 1 warning for organism part)
     error_only = [e for e in errors if e.error_type == logging.ERROR]
-    assert len(error_only) == 10
+    assert len(error_only) == 8
     assert manifest.warning_count == 1
