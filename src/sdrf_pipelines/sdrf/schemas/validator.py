@@ -12,12 +12,23 @@ from sdrf_pipelines.sdrf.schemas.models import (
     SchemaDefinition,
     ValidatorConfig,
 )
-from sdrf_pipelines.sdrf.schemas.registry import SchemaRegistry
+from sdrf_pipelines.sdrf.schemas.registry import SchemaRegistry, _parse_version_tuple
 from sdrf_pipelines.sdrf.sdrf import SDRFDataFrame
 from sdrf_pipelines.sdrf.specification import NOT_APPLICABLE, NOT_AVAILABLE
 from sdrf_pipelines.sdrf.validators import SDRFValidator, get_validator
 from sdrf_pipelines.utils.error_codes import ErrorCode
 from sdrf_pipelines.utils.exceptions import LogicError
+
+CURRENT_SPEC_VERSION = (2, 0, 0)
+BACKBONE_TEMPLATES = ("base", "sample-metadata", "ms-proteomics")
+
+
+def _declared_version(value: str | None) -> tuple[int, ...] | None:
+    """Parse a declared version such as 'v1.1.0' or '2.0.0-dev'; None if absent or unparseable."""
+    if not value:
+        return None
+    version = _parse_version_tuple(value.strip().lstrip("vV"))
+    return None if version == (0,) else version
 
 
 class SchemaValidator:
@@ -100,6 +111,43 @@ class SchemaValidator:
                         column=col_name,
                         error_type=logging.ERROR,
                         suggestion=f"Add the column '{col_name}' to your SDRF file with appropriate values.",
+                    )
+                )
+        return errors
+
+    def _validate_declared_versions(self, df: pd.DataFrame | SDRFDataFrame) -> list[LogicError]:
+        """Warn when the file declares a spec or backbone template version older than v2.0.0."""
+        if not isinstance(df, SDRFDataFrame) or not df.metadata:
+            return []
+        errors: list[LogicError] = []
+        spec_value = df.metadata.get_version()
+        spec_version = _declared_version(spec_value)
+        if spec_version and spec_version < CURRENT_SPEC_VERSION:
+            detail = "legacy 1.0 format" if spec_version[:2] == (1, 0) else "pre-release of v2.0.0"
+            errors.append(
+                LogicError.from_code(
+                    ErrorCode.SPEC_VERSION_OUTDATED,
+                    column="comment[sdrf version]",
+                    value=spec_value,
+                    error_type=logging.WARNING,
+                    detail=detail,
+                )
+            )
+        seen: set[tuple[str, str]] = set()
+        for declared in df.metadata.get_templates():
+            name, value = declared.get("template"), declared.get("version")
+            if name not in BACKBONE_TEMPLATES or not value or (name, value) in seen:
+                continue
+            seen.add((name, value))
+            version = _declared_version(value)
+            if version and version < CURRENT_SPEC_VERSION:
+                errors.append(
+                    LogicError.from_code(
+                        ErrorCode.TEMPLATE_VERSION_OUTDATED,
+                        column="comment[sdrf template]",
+                        value=value,
+                        error_type=logging.WARNING,
+                        template=name,
                     )
                 )
         return errors
@@ -222,6 +270,7 @@ class SchemaValidator:
 
         errors.extend(self._apply_global_validators(df, schema, use_ols_cache_only, skip_ontology))
         errors.extend(self._validate_required_columns(df, schema))
+        errors.extend(self._validate_declared_versions(df))
 
         for column_def in schema.columns:
             errors.extend(self._process_column_validation(df, column_def, use_ols_cache_only, skip_ontology))
