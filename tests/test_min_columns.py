@@ -92,6 +92,7 @@ def test_min_columns_with_reduced_columns():
     # Total errors (only count ERROR level, not warnings)
     error_only = [e for e in errors if e.error_type == logging.ERROR]
     assert len(error_only) == 7
+    assert manifest.count_by_code(ErrorCode.MISSING_RECOMMENDED_REPLICATE_COLUMN) == 2
 
 
 @pytest.mark.ontology
@@ -135,7 +136,8 @@ def test_min_columns_with_reduced_columns_with_ontology():
     assert "characteristics[organism]" in ontology_columns
     assert "characteristics[organism part]" in ontology_columns
 
-    # Total errors (8 errors + 1 warning for organism part)
+    # Total errors (8 errors; warnings: 1 for organism part + 2 for the absent replicate columns)
     error_only = [e for e in errors if e.error_type == logging.ERROR]
     assert len(error_only) == 8
-    assert manifest.warning_count == 1
+    assert manifest.count_by_code(ErrorCode.MISSING_RECOMMENDED_REPLICATE_COLUMN) == 2
+    assert manifest.warning_count == 3

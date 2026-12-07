@@ -38,6 +38,7 @@ class ErrorCode(str, Enum):
     MALFORMED_COLUMN_NAME = "MALFORMED_COLUMN_NAME"
     SPEC_VERSION_OUTDATED = "SPEC_VERSION_OUTDATED"
     TEMPLATE_VERSION_OUTDATED = "TEMPLATE_VERSION_OUTDATED"
+    MISSING_RECOMMENDED_REPLICATE_COLUMN = "MISSING_RECOMMENDED_REPLICATE_COLUMN"
 
     # Format errors
     TRAILING_WHITESPACE = "TRAILING_WHITESPACE"
@@ -89,6 +90,7 @@ _ERROR_CATEGORY_MAP = {
     ErrorCode.MALFORMED_COLUMN_NAME: ErrorCategory.STRUCTURE,
     ErrorCode.SPEC_VERSION_OUTDATED: ErrorCategory.STRUCTURE,
     ErrorCode.TEMPLATE_VERSION_OUTDATED: ErrorCategory.STRUCTURE,
+    ErrorCode.MISSING_RECOMMENDED_REPLICATE_COLUMN: ErrorCategory.STRUCTURE,
     # Format
     ErrorCode.TRAILING_WHITESPACE: ErrorCategory.FORMAT,
     ErrorCode.TRAILING_WHITESPACE_COLUMN_NAME: ErrorCategory.FORMAT,
@@ -127,6 +129,13 @@ ERROR_MESSAGE_TEMPLATES: dict[ErrorCode, str] = {
     ),
     ErrorCode.TEMPLATE_VERSION_OUTDATED: (
         "Template '{template}' is declared as '{value}'; the current version is v2.0.0. Update comment[sdrf template]"
+    ),
+    ErrorCode.MISSING_RECOMMENDED_REPLICATE_COLUMN: (
+        "Recommended column '{column}' is missing. Without explicit replicate annotation, statistical comparison "
+        "and reuse of this dataset are harder or less meaningful, and tools will not infer replicates. "
+        "Add the column if the information is known; do not use '1' as a placeholder. See "
+        "https://github.com/bigbio/proteomics-sample-metadata/blob/master/sdrf-proteomics/README.adoc"
+        "#sample-technical-biological-replicates"
     ),
     ErrorCode.COLUMN_ORDER_INVALID: "Column '{column}' is in the wrong position",
     ErrorCode.INSUFFICIENT_COLUMNS: "SDRF has {actual} columns but requires at least {required}",

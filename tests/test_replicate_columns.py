@@ -1,0 +1,72 @@
+"""Replicate columns are RECOMMENDED since v2.0.0: absent columns give a warning, never an error."""
+
+import io
+import logging
+from pathlib import Path
+
+from sdrf_pipelines.converters.diann.diann import DiaNN
+from sdrf_pipelines.converters.msstats.msstats import Msstats
+from sdrf_pipelines.converters.openms.openms import OpenMS
+from sdrf_pipelines.sdrf.schemas import SchemaRegistry, SchemaValidator
+from sdrf_pipelines.sdrf.sdrf import read_sdrf
+from sdrf_pipelines.utils.error_codes import ErrorCode
+
+DATA = Path(__file__).parent / "data"
+BIO = "characteristics[biological replicate]"
+TECH = "comment[technical replicate]"
+
+
+def _validate(columns: dict[str, str], template: str = "ms-proteomics"):
+    header = ["source name", "assay name", *columns.keys()]
+    row = ["sample 1", "run 1", *columns.values()]
+    sdrf = read_sdrf(io.StringIO("\t".join(header) + "\n" + "\t".join(row) + "\n"))
+    return SchemaValidator(SchemaRegistry()).validate(sdrf, template, skip_ontology=True)
+
+
+def _replicate_warnings(errors):
+    return [e for e in errors if e.error_code == ErrorCode.MISSING_RECOMMENDED_REPLICATE_COLUMN]
+
+
+def test_both_missing_two_warnings():
+    errors = _validate({"comment[label]": "label free sample"})
+    warnings = _replicate_warnings(errors)
+    assert {w.column for w in warnings} == {BIO, TECH}
+    assert len(warnings) == 2
+    assert all(w.error_type == logging.WARNING for w in warnings)
+    assert "do not use '1' as a placeholder" in warnings[0].message
+    missing_required = {e.column for e in errors if e.error_code == ErrorCode.MISSING_REQUIRED_COLUMN}
+    assert BIO not in missing_required and TECH not in missing_required
+
+
+def test_present_no_warning():
+    assert not _replicate_warnings(_validate({BIO: "1", TECH: "1"}))
+
+
+def test_not_available_value_unchanged():
+    errors = _validate({BIO: "not available", TECH: "1"})
+    assert not _replicate_warnings(errors)
+    assert any(e.error_code == ErrorCode.NOT_AVAILABLE_NOT_ALLOWED and e.column == BIO for e in errors)
+
+
+def test_affinity_schema_also_warns():
+    warnings = _replicate_warnings(_validate({}, template="affinity-proteomics"))
+    assert {w.column for w in warnings} == {BIO, TECH}
+
+
+def _strip_column(src: Path, dest: Path, column: str) -> Path:
+    """Copy an SDRF as raw text without ``column`` (header and cells)."""
+    lines = src.read_text().splitlines()
+    idx = lines[0].split("\t").index(column)
+    out = ["\t".join(c for i, c in enumerate(line.split("\t")) if i != idx) for line in lines]
+    dest.write_text("\n".join(out) + "\n")
+    return dest
+
+
+def test_converters_without_replicate_columns(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    sdrf = str(_strip_column(DATA / "PXD001819/PXD001819.sdrf.tsv", tmp_path / "no_rep.sdrf.tsv", TECH))
+    OpenMS().openms_convert(sdrf)
+    Msstats().convert_msstats_annotation(sdrf, None, str(tmp_path / "msstats.csv"), False, False)
+    # label_free.sdrf.tsv carries no replicate columns at all
+    DiaNN().diann_convert(str(DATA / "diann/label_free.sdrf.tsv"))
+    assert (tmp_path / "msstats.csv").exists()

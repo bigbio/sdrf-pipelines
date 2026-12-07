@@ -21,6 +21,7 @@ from sdrf_pipelines.utils.exceptions import LogicError
 
 CURRENT_SPEC_VERSION = (2, 0, 0)
 BACKBONE_TEMPLATES = ("base", "sample-metadata", "ms-proteomics")
+REPLICATE_COLUMNS = ("characteristics[biological replicate]", "comment[technical replicate]")
 
 
 def _declared_version(value: str | None) -> tuple[int, ...] | None:
@@ -114,6 +115,22 @@ class SchemaValidator:
                     )
                 )
         return errors
+
+    def _validate_replicate_columns(
+        self, df: pd.DataFrame | SDRFDataFrame, schema: SchemaDefinition
+    ) -> list[LogicError]:
+        """Warn for each recommended replicate column that is absent from the file."""
+        return [
+            LogicError.from_code(
+                ErrorCode.MISSING_RECOMMENDED_REPLICATE_COLUMN,
+                column=col.name,
+                error_type=logging.WARNING,
+            )
+            for col in schema.columns
+            if col.name in REPLICATE_COLUMNS
+            and col.requirement == RequirementLevel.RECOMMENDED
+            and col.name not in df.columns
+        ]
 
     def _validate_declared_versions(self, df: pd.DataFrame | SDRFDataFrame) -> list[LogicError]:
         """Warn when the file declares a spec or backbone template version older than v2.0.0."""
@@ -271,6 +288,7 @@ class SchemaValidator:
         errors.extend(self._apply_global_validators(df, schema, use_ols_cache_only, skip_ontology))
         errors.extend(self._validate_required_columns(df, schema))
         errors.extend(self._validate_declared_versions(df))
+        errors.extend(self._validate_replicate_columns(df, schema))
 
         for column_def in schema.columns:
             errors.extend(self._process_column_validation(df, column_def, use_ols_cache_only, skip_ontology))
