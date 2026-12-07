@@ -4,6 +4,7 @@ import io
 import logging
 from pathlib import Path
 
+from sdrf_pipelines.converters.base import TECHNICAL_REPLICATE_UNKNOWN
 from sdrf_pipelines.converters.diann.diann import DiaNN
 from sdrf_pipelines.converters.msstats.msstats import Msstats
 from sdrf_pipelines.converters.openms.openms import OpenMS
@@ -70,3 +71,23 @@ def test_converters_without_replicate_columns(tmp_path, monkeypatch):
     # label_free.sdrf.tsv carries no replicate columns at all
     DiaNN().diann_convert(str(DATA / "diann/label_free.sdrf.tsv"))
     assert (tmp_path / "msstats.csv").exists()
+
+
+def test_openms_and_msstats_warn_when_technical_replicate_absent(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    sdrf = str(_strip_column(DATA / "PXD001819/PXD001819.sdrf.tsv", tmp_path / "no_rep.sdrf.tsv", TECH))
+    openms = OpenMS()
+    openms.openms_convert(sdrf)
+    assert TECHNICAL_REPLICATE_UNKNOWN in openms.warnings
+    capsys.readouterr()  # drop the OpenMS output; check that MSstats prints its own warning
+    msstats = Msstats()
+    msstats.convert_msstats_annotation(sdrf, None, str(tmp_path / "msstats.csv"), False, False)
+    assert TECHNICAL_REPLICATE_UNKNOWN in msstats.warnings
+    assert TECHNICAL_REPLICATE_UNKNOWN in capsys.readouterr().out
+
+
+def test_openms_no_warning_when_technical_replicate_present(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    openms = OpenMS()
+    openms.openms_convert(str(DATA / "PXD001819/PXD001819.sdrf.tsv"))
+    assert TECHNICAL_REPLICATE_UNKNOWN not in openms.warnings
