@@ -86,6 +86,8 @@ class SchemaValidator:
         """Apply global (schema-level) validators."""
         errors = []
         required_columns = [col.name for col in schema.columns if col.requirement == RequirementLevel.REQUIRED]
+        # A replicate column may be left out, but once present every row needs a value
+        required_columns += [col for col in REPLICATE_COLUMNS if col in df.columns and col not in required_columns]
 
         for validator_config in schema.validators:
             # Copy params to avoid mutating the original configuration

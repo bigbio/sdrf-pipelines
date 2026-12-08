@@ -91,3 +91,33 @@ def test_openms_no_warning_when_technical_replicate_present(tmp_path, monkeypatc
     openms = OpenMS()
     openms.openms_convert(str(DATA / "PXD001819/PXD001819.sdrf.tsv"))
     assert TECHNICAL_REPLICATE_UNKNOWN not in openms.warnings
+
+
+def _empty_cell_errors(errors, column):
+    return [e for e in errors if e.error_code == ErrorCode.EMPTY_CELL and e.column == column]
+
+
+def _validate_rows(header: list[str], rows: list[list[str]]):
+    text = "\n".join("\t".join(r) for r in [header, *rows]) + "\n"
+    return SchemaValidator(SchemaRegistry()).validate(read_sdrf(io.StringIO(text)), "ms-proteomics", skip_ontology=True)
+
+
+def test_present_but_empty_replicate_column_is_an_error():
+    header = ["source name", "assay name", "comment[label]", BIO, TECH]
+    rows = [[f"sample {i}", f"run {i}", "label free sample", "", "1"] for i in (1, 2)]
+    errors = _validate_rows(header, rows)
+    assert len(_empty_cell_errors(errors, BIO)) == 2
+    assert all(e.error_type == logging.ERROR for e in _empty_cell_errors(errors, BIO))
+    assert not _empty_cell_errors(errors, TECH)
+
+
+def test_one_blank_replicate_cell_is_an_error():
+    header = ["source name", "assay name", "comment[label]", BIO, TECH]
+    rows = [
+        ["sample 1", "run 1", "label free sample", "1", "1"],
+        ["sample 2", "run 2", "label free sample", "2", ""],
+        ["sample 3", "run 3", "label free sample", "3", "1"],
+    ]
+    errors = _validate_rows(header, rows)
+    assert len(_empty_cell_errors(errors, TECH)) == 1
+    assert not _empty_cell_errors(errors, BIO)
