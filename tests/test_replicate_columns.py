@@ -9,6 +9,7 @@ from sdrf_pipelines.converters.diann.diann import DiaNN
 from sdrf_pipelines.converters.msstats.msstats import Msstats
 from sdrf_pipelines.converters.openms.openms import OpenMS
 from sdrf_pipelines.sdrf.schemas import SchemaRegistry, SchemaValidator
+from sdrf_pipelines.sdrf.schemas.models import RequirementLevel
 from sdrf_pipelines.sdrf.sdrf import read_sdrf
 from sdrf_pipelines.utils.error_codes import ErrorCode
 
@@ -121,3 +122,45 @@ def test_one_blank_replicate_cell_is_an_error():
     errors = _validate_rows(header, rows)
     assert len(_empty_cell_errors(errors, TECH)) == 1
     assert not _empty_cell_errors(errors, BIO)
+
+
+MINIMAL_VALUES = {
+    "technology type": "proteomic profiling by mass spectrometry",
+    "characteristics[organism]": "homo sapiens",
+    "characteristics[organism part]": "liver",
+    "characteristics[disease]": "normal",
+    "characteristics[cell type]": "not applicable",
+    "comment[proteomics data acquisition method]": "NT=Data-dependent acquisition;AC=PRIDE:0000627",
+    "comment[label]": "NT=label free sample;AC=MS:1002038",
+    "comment[instrument]": "NT=Q Exactive;AC=MS:1001911",
+    "comment[cleavage agent details]": "NT=Trypsin;AC=MS:1001251",
+    "comment[fraction identifier]": "1",
+    "comment[data file]": "run1.raw",
+}
+
+
+def _column_order(name: str) -> tuple[int, str]:
+    if name == "source name":
+        return (0, name)
+    if name.startswith("characteristics["):
+        return (1, name)
+    if name == "assay name":
+        return (2, name)
+    if name == "technology type":
+        return (3, name)
+    return (5, name)
+
+
+def test_minimal_valid_sdrf_without_replicates_has_no_errors():
+    """Every required column, no replicate columns: two replicate warnings and nothing blocking."""
+    registry = SchemaRegistry()
+    schema = registry.get_schema("ms-proteomics")
+    required = sorted((c.name for c in schema.columns if c.requirement == RequirementLevel.REQUIRED), key=_column_order)
+    assert BIO not in required and TECH not in required
+    values = [
+        MINIMAL_VALUES.get(c, "sample 1" if c in ("source name", "assay name") else "not available") for c in required
+    ]
+    sdrf = read_sdrf(io.StringIO("\t".join(required) + "\n" + "\t".join(values) + "\n"))
+    errors = SchemaValidator(registry).validate(sdrf, "ms-proteomics", skip_ontology=True)
+    assert [e for e in errors if e.error_type == logging.ERROR] == []
+    assert len(_replicate_warnings(errors)) == 2
