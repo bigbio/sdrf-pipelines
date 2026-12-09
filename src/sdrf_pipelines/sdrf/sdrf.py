@@ -63,9 +63,9 @@ class SDRFMetadata:
                     if "version" in data and "template" not in data:
                         self.version = data["version"]
                     if "template" in data:
-                        template_str = data["template"]
+                        template_str = f"NT={data['template']}"
                         if "version" in data:
-                            template_str = f"{template_str},version={data['version']}"
+                            template_str = f"{template_str};VV={data['version']}"
                         self.templates.append(template_str)
                     if "source" in data:
                         self.annotation_tool = data["source"]

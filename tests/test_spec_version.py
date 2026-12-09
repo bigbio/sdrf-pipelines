@@ -88,3 +88,12 @@ def test_plain_dataframe_skips_version_checks():
     df = pd.DataFrame({"source name": ["s1"], "assay name": ["r1"], "comment[sdrf version]": ["v1.1.0"]})
     errors = SchemaValidator(SchemaRegistry()).validate(df, "ms-proteomics", skip_ontology=True)
     assert not [e for e in errors if e.error_code in VERSION_CODES]
+
+
+def test_template_declared_in_legacy_header_outdated():
+    text = "#template=ms-proteomics;version=v1.1.0\nsource name\tassay name\nsample 1\trun 1\n"
+    sdrf = read_sdrf(io.StringIO(text))
+    errors = SchemaValidator(SchemaRegistry()).validate(sdrf, "ms-proteomics", skip_ontology=True)
+    found = _codes(errors, ErrorCode.TEMPLATE_VERSION_OUTDATED)
+    assert len(found) == 1
+    assert found[0].value == "v1.1.0"

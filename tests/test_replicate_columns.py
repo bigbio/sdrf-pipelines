@@ -81,10 +81,19 @@ def test_openms_and_msstats_warn_when_technical_replicate_absent(tmp_path, monke
     openms.openms_convert(sdrf)
     assert TECHNICAL_REPLICATE_UNKNOWN in openms.warnings
     capsys.readouterr()  # drop the OpenMS output; check that MSstats prints its own warning
+    # the technical replicate 1 fallback is written in the Experiment column, i.e. only for MaxQuant output
     msstats = Msstats()
-    msstats.convert_msstats_annotation(sdrf, None, str(tmp_path / "msstats.csv"), False, False)
+    msstats.convert_msstats_annotation(sdrf, None, str(tmp_path / "msstats.csv"), False, True)
     assert TECHNICAL_REPLICATE_UNKNOWN in msstats.warnings
     assert TECHNICAL_REPLICATE_UNKNOWN in capsys.readouterr().out
+
+
+def test_msstats_no_replicate_warning_without_experiment_column(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    sdrf = str(_strip_column(DATA / "PXD001819/PXD001819.sdrf.tsv", tmp_path / "no_rep.sdrf.tsv", TECH))
+    msstats = Msstats()
+    msstats.convert_msstats_annotation(sdrf, None, str(tmp_path / "msstats.csv"), False, False)
+    assert TECHNICAL_REPLICATE_UNKNOWN not in msstats.warnings
 
 
 def test_openms_no_warning_when_technical_replicate_present(tmp_path, monkeypatch):
