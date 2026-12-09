@@ -63,6 +63,8 @@ class ErrorCode(str, Enum):
     # Constraint errors
     SINGLE_CARDINALITY_VIOLATED = "SINGLE_CARDINALITY_VIOLATED"
     COLUMNS_NOT_FOUND = "COLUMNS_NOT_FOUND"
+    SINGLE_CELL_COUNT_MISMATCH = "SINGLE_CELL_COUNT_MISMATCH"
+    ORGANISM_IDENTITY_MISMATCH = "ORGANISM_IDENTITY_MISMATCH"
 
     # Generic/Unknown (for backwards compatibility)
     UNKNOWN = "UNKNOWN"
@@ -107,6 +109,8 @@ _ERROR_CATEGORY_MAP = {
     # Constraint
     ErrorCode.SINGLE_CARDINALITY_VIOLATED: ErrorCategory.CONSTRAINT,
     ErrorCode.COLUMNS_NOT_FOUND: ErrorCategory.CONSTRAINT,
+    ErrorCode.SINGLE_CELL_COUNT_MISMATCH: ErrorCategory.CONSTRAINT,
+    ErrorCode.ORGANISM_IDENTITY_MISMATCH: ErrorCategory.CONSTRAINT,
     # Unknown
     ErrorCode.UNKNOWN: ErrorCategory.CONTENT,
     ErrorCode.VALIDATION_ERROR: ErrorCategory.CONTENT,
@@ -160,6 +164,13 @@ ERROR_MESSAGE_TEMPLATES: dict[ErrorCode, str] = {
     # Constraint
     ErrorCode.SINGLE_CARDINALITY_VIOLATED: "Column '{column}' has multiple unique values: {values}",
     ErrorCode.COLUMNS_NOT_FOUND: "Columns not found in DataFrame: {columns}",
+    ErrorCode.SINGLE_CELL_COUNT_MISMATCH: (
+        "Row {row} (source '{source_name}'): '{sample_type_column}' is '{sample_type}' but '{cells_column}' is {value}"
+    ),
+    ErrorCode.ORGANISM_IDENTITY_MISMATCH: (
+        "Row {row} (source '{source_name}'): '{column}' value '{value}' names {named}, "
+        "but '{organism_column}' is '{organism}'"
+    ),
     # Generic
     ErrorCode.UNKNOWN: "{message}",
     ErrorCode.VALIDATION_ERROR: "Validation error: {message}",

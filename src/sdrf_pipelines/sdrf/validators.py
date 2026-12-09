@@ -1722,3 +1722,163 @@ class EmptyCellValidator(SDRFValidator):
             )
 
         return errors
+
+
+def _error_level(params: dict[str, Any], default: str) -> int:
+    """Logging level from an ``error_level`` param ("error" or "warning")."""
+    return logging.WARNING if params.get("error_level", default) == "warning" else logging.ERROR
+
+
+def _term_name(value: Any) -> str:
+    """Plain term name of a cell value: the NT= part of a key=value term, else the stripped value."""
+    if pd.isna(value):
+        return ""
+    text = str(value).strip()
+    match = re.search(r"(?:^|;)\s*NT=([^;]*)", text, flags=re.IGNORECASE)
+    return (match.group(1) if match else text).strip()
+
+
+def _source_name(df: pd.DataFrame, idx: Any) -> str:
+    if "source name" not in df.columns:
+        return "n/a"
+    value = df.loc[idx, "source name"]
+    if isinstance(value, pd.Series):
+        value = value.iloc[0]
+    return str(value).strip() if pd.notna(value) and str(value).strip() else "n/a"
+
+
+def _first_column(df: pd.DataFrame, name: str) -> pd.Series | None:
+    """The first column with this name (SDRF files may repeat a column name)."""
+    if name not in df.columns:
+        return None
+    column = df[name]
+    return column.iloc[:, 0] if isinstance(column, pd.DataFrame) else column
+
+
+@register_validator(validator_name="single_cell_count")
+class SingleCellCountValidator(SDRFValidator):
+    """A row with a single-cell sample type must not report more than one cell.
+
+    The check compares two columns of the same row. A row fails when its sample type is a
+    single-cell value and its cells-per-well value is a number above ``max_cells``. Rows with
+    an empty, reserved ("not available", "not applicable") or non-numeric cell count are
+    skipped. Rows of multiplexed designs (one row per channel) pass when each single-cell
+    channel reports its own cell count.
+
+    Params:
+        sample_type_column: Default "characteristics[sample type]".
+        cells_column: Default "characteristics[cells per well]".
+        single_cell_values: Sample type values for one cell. Default ["single cell"].
+        max_cells: Highest cell count for these rows. Default 1.
+        error_level: "error" (default) or "warning".
+    """
+
+    def validate(  # type: ignore[override]
+        self, df: pd.DataFrame | SDRFDataFrame, column_name: str | None = None
+    ) -> list[LogicError]:
+        inner_df: pd.DataFrame = df.df if isinstance(df, SDRFDataFrame) else df
+        type_column = self.params.get("sample_type_column", "characteristics[sample type]")
+        cells_column = self.params.get("cells_column", "characteristics[cells per well]")
+        sample_types = _first_column(inner_df, type_column)
+        cells = _first_column(inner_df, cells_column)
+        if sample_types is None or cells is None:
+            return []
+        single_values = {str(v).strip().lower() for v in self.params.get("single_cell_values", ["single cell"])}
+        max_cells = float(self.params.get("max_cells", 1))
+        level = _error_level(self.params, "error")
+        counts = pd.to_numeric(cells.map(_term_name), errors="coerce")
+        is_single = sample_types.map(_term_name).str.lower().isin(single_values)
+        errors: list[LogicError] = []
+        for idx in inner_df.index[is_single & (counts > max_cells)]:
+            errors.append(
+                LogicError.from_code(
+                    ErrorCode.SINGLE_CELL_COUNT_MISMATCH,
+                    row=int(idx) + 1 if isinstance(idx, (int, float)) else idx,
+                    column=cells_column,
+                    value=_term_name(cells.loc[idx]),
+                    error_type=level,
+                    source_name=_source_name(inner_df, idx),
+                    sample_type_column=type_column,
+                    sample_type=_term_name(sample_types.loc[idx]),
+                    cells_column=cells_column,
+                    suggestion=(
+                        "A well with more than one cell is not a single-cell sample. Use a sample type such as "
+                        "'pooled', or correct the cell count."
+                    ),
+                )
+            )
+        return errors
+
+
+@register_validator(validator_name="organism_identity_consistency")
+class OrganismIdentityConsistencyValidator(SDRFValidator):
+    """The organism of a row must agree with a taxon named in the row's cell identity.
+
+    A taxon is "named" when a cell identity value (cell type, cell line) contains the full name
+    of a taxon. The candidate taxa are the organism values of the file itself, plus the optional
+    ``taxa`` param. The check does not guess a species from a cell line name (for example
+    "HeLa"). A taxon matches the row organism when one name starts with the other, so
+    "Bacillus subtilis" matches "Bacillus subtilis subsp. subtilis str. 168". Rows with an
+    empty or reserved organism are skipped.
+
+    Params:
+        organism_column: Default "characteristics[organism]".
+        identity_columns: Default ["characteristics[cell type]", "characteristics[cell line]"].
+        taxa: Additional taxon names to look for. Default [].
+        error_level: "warning" (default) or "error".
+    """
+
+    def validate(  # type: ignore[override]
+        self, df: pd.DataFrame | SDRFDataFrame, column_name: str | None = None
+    ) -> list[LogicError]:
+        inner_df: pd.DataFrame = df.df if isinstance(df, SDRFDataFrame) else df
+        organism_column = self.params.get("organism_column", "characteristics[organism]")
+        identity_columns = self.params.get(
+            "identity_columns", ["characteristics[cell type]", "characteristics[cell line]"]
+        )
+        organisms = _first_column(inner_df, organism_column)
+        if organisms is None:
+            return []
+        reserved = {NOT_APPLICABLE, NOT_AVAILABLE, POOLED, ANONYMIZED, ""}
+        organism_names = organisms.map(_term_name)
+        taxa = {name.lower() for name in organism_names if name.lower() not in reserved}
+        taxa |= {str(name).strip().lower() for name in self.params.get("taxa", []) if str(name).strip()}
+        if not taxa:
+            return []
+        patterns = {taxon: re.compile(rf"(?<![\w]){re.escape(taxon)}(?![\w])") for taxon in taxa}
+        level = _error_level(self.params, "warning")
+
+        def agrees(a: str, b: str) -> bool:
+            return a.startswith(b) or b.startswith(a)
+
+        errors: list[LogicError] = []
+        for column in identity_columns:
+            values = _first_column(inner_df, column)
+            if values is None:
+                continue
+            for idx, raw in values.items():
+                organism = organism_names.loc[idx].lower()
+                if organism in reserved:
+                    continue
+                text = _term_name(raw)
+                named = sorted(taxon for taxon, pattern in patterns.items() if pattern.search(text.lower()))
+                if not named or any(agrees(organism, taxon) for taxon in named):
+                    continue
+                errors.append(
+                    LogicError.from_code(
+                        ErrorCode.ORGANISM_IDENTITY_MISMATCH,
+                        row=int(idx) + 1 if isinstance(idx, (int, float)) else idx,
+                        column=column,
+                        value=text,
+                        error_type=level,
+                        source_name=_source_name(inner_df, idx),
+                        named=", ".join(named),
+                        organism_column=organism_column,
+                        organism=organism_names.loc[idx],
+                        suggestion=(
+                            "Check the organism and the cell identity of this row against the publication. "
+                            "One of the two values is not correct."
+                        ),
+                    )
+                )
+        return errors
