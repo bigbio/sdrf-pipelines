@@ -1734,7 +1734,7 @@ def _term_name(value: Any) -> str:
     if pd.isna(value):
         return ""
     text = str(value).strip()
-    match = re.search(r"(?:^|;)\s*NT=([^;]*)", text, flags=re.IGNORECASE)
+    match = re.search(r"(?:^|;)\s*NT\s*=([^;]*)", text, flags=re.IGNORECASE)
     return (match.group(1) if match else text).strip()
 
 

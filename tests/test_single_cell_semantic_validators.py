@@ -69,6 +69,28 @@ class TestSingleCellCountValidator:
         )
         assert self.cls().validate(df) == []
 
+    def test_spaced_key_value_term(self):
+        # The key-value parser accepts spaces around "=", so the check must too.
+        df = frame(
+            ["source name", TYPE, CELLS],
+            [["s1", "NT = single cell;AC=PRIDE:0000000", "NT= 40"]],
+        )
+        errors = self.cls().validate(df)
+        assert len(errors) == 1
+        assert "'single cell'" in errors[0].message and "40" in errors[0].message
+
+    def test_duplicate_index_labels_report_each_row(self):
+        # Concatenated frames without ignore_index have repeated labels. Rows are read by position.
+        df = pd.concat(
+            [
+                frame(["source name", TYPE, CELLS], [["a", "single cell", "40"]]),
+                frame(["source name", TYPE, CELLS], [["b", "single cell", "50"]]),
+            ]
+        )
+        errors = self.cls().validate(df)
+        assert [e.row for e in errors] == [1, 2]
+        assert "'a'" in errors[0].message and "'b'" in errors[1].message
+
     def test_params(self):
         df = frame(["source name", TYPE, CELLS], [["s1", "SC", "2"], ["s2", "SC", "3"]])
         errors = self.cls(params={"single_cell_values": ["sc"], "max_cells": 2, "error_level": "warning"}).validate(df)
@@ -121,6 +143,19 @@ class TestOrganismIdentityConsistencyValidator:
             ],
         )
         assert self.cls().validate(df) == []
+
+    def test_duplicate_index_labels_report_each_row(self):
+        rows = [["a", "Homo sapiens", "Xenopus laevis blastomere"], ["b", "Homo sapiens", "Xenopus laevis oocyte"]]
+        df = pd.concat(
+            [
+                frame(["source name", ORGANISM, CELL_TYPE], rows[:1]),
+                frame(["source name", ORGANISM, CELL_TYPE], rows[1:]),
+                frame(["source name", ORGANISM, CELL_TYPE], [["c", "Xenopus laevis", "oocyte"]]),
+            ]
+        )
+        errors = self.cls().validate(df)
+        assert [e.row for e in errors] == [1, 2]
+        assert "'a'" in errors[0].message and "'b'" in errors[1].message
 
     def test_absent_organism_column_passes(self):
         assert self.cls().validate(frame(["source name", CELL_TYPE], [["a", "Homo sapiens neuron"]])) == []
