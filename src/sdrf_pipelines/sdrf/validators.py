@@ -1738,13 +1738,12 @@ def _term_name(value: Any) -> str:
     return (match.group(1) if match else text).strip()
 
 
-def _source_name(df: pd.DataFrame, idx: Any) -> str:
-    if "source name" not in df.columns:
-        return "n/a"
-    value = df.loc[idx, "source name"]
-    if isinstance(value, pd.Series):
-        value = value.iloc[0]
-    return str(value).strip() if pd.notna(value) and str(value).strip() else "n/a"
+def _source_names(df: pd.DataFrame) -> list[str]:
+    """The source name of each row, in row order ("n/a" when absent)."""
+    column = _first_column(df, "source name")
+    if column is None:
+        return ["n/a"] * len(df)
+    return [name or "n/a" for name in column.map(_term_name).tolist()]
 
 
 def _first_column(df: pd.DataFrame, name: str) -> pd.Series | None:
@@ -1786,20 +1785,24 @@ class SingleCellCountValidator(SDRFValidator):
         single_values = {str(v).strip().lower() for v in self.params.get("single_cell_values", ["single cell"])}
         max_cells = float(self.params.get("max_cells", 1))
         level = _error_level(self.params, "error")
-        counts = pd.to_numeric(cells.map(_term_name), errors="coerce")
-        is_single = sample_types.map(_term_name).str.lower().isin(single_values)
+        type_names = sample_types.map(_term_name).tolist()
+        cell_names = cells.map(_term_name).tolist()
+        counts = pd.to_numeric(pd.Series(cell_names, dtype=object), errors="coerce").tolist()
+        sources = _source_names(inner_df)
         errors: list[LogicError] = []
-        for idx in inner_df.index[is_single & (counts > max_cells)]:
+        for pos, (sample_type, cell_name, count) in enumerate(zip(type_names, cell_names, counts)):
+            if sample_type.lower() not in single_values or not count > max_cells:
+                continue
             errors.append(
                 LogicError.from_code(
                     ErrorCode.SINGLE_CELL_COUNT_MISMATCH,
-                    row=int(idx) + 1 if isinstance(idx, (int, float)) else idx,
+                    row=pos + 1,
                     column=cells_column,
-                    value=_term_name(cells.loc[idx]),
+                    value=cell_name,
                     error_type=level,
-                    source_name=_source_name(inner_df, idx),
+                    source_name=sources[pos],
                     sample_type_column=type_column,
-                    sample_type=_term_name(sample_types.loc[idx]),
+                    sample_type=sample_type,
                     cells_column=cells_column,
                     suggestion=(
                         "A well with more than one cell is not a single-cell sample. Use a sample type such as "
@@ -1840,7 +1843,7 @@ class OrganismIdentityConsistencyValidator(SDRFValidator):
         if organisms is None:
             return []
         reserved = {NOT_APPLICABLE, NOT_AVAILABLE, POOLED, ANONYMIZED, ""}
-        organism_names = organisms.map(_term_name)
+        organism_names = organisms.map(_term_name).tolist()
         taxa = {name.lower() for name in organism_names if name.lower() not in reserved}
         taxa |= {str(name).strip().lower() for name in self.params.get("taxa", []) if str(name).strip()}
         if not taxa:
@@ -1851,30 +1854,30 @@ class OrganismIdentityConsistencyValidator(SDRFValidator):
         def agrees(a: str, b: str) -> bool:
             return a.startswith(b) or b.startswith(a)
 
+        sources = _source_names(inner_df)
         errors: list[LogicError] = []
         for column in identity_columns:
             values = _first_column(inner_df, column)
             if values is None:
                 continue
-            for idx, raw in values.items():
-                organism = organism_names.loc[idx].lower()
+            for pos, (organism_name, text) in enumerate(zip(organism_names, values.map(_term_name).tolist())):
+                organism = organism_name.lower()
                 if organism in reserved:
                     continue
-                text = _term_name(raw)
                 named = sorted(taxon for taxon, pattern in patterns.items() if pattern.search(text.lower()))
                 if not named or any(agrees(organism, taxon) for taxon in named):
                     continue
                 errors.append(
                     LogicError.from_code(
                         ErrorCode.ORGANISM_IDENTITY_MISMATCH,
-                        row=int(idx) + 1 if isinstance(idx, (int, float)) else idx,
+                        row=pos + 1,
                         column=column,
                         value=text,
                         error_type=level,
-                        source_name=_source_name(inner_df, idx),
+                        source_name=sources[pos],
                         named=", ".join(named),
                         organism_column=organism_column,
-                        organism=organism_names.loc[idx],
+                        organism=organism_name,
                         suggestion=(
                             "Check the organism and the cell identity of this row against the publication. "
                             "One of the two values is not correct."
