@@ -12,12 +12,24 @@ from sdrf_pipelines.sdrf.schemas.models import (
     SchemaDefinition,
     ValidatorConfig,
 )
-from sdrf_pipelines.sdrf.schemas.registry import SchemaRegistry
+from sdrf_pipelines.sdrf.schemas.registry import SchemaRegistry, _parse_version_tuple
 from sdrf_pipelines.sdrf.sdrf import SDRFDataFrame
 from sdrf_pipelines.sdrf.specification import NOT_APPLICABLE, NOT_AVAILABLE
 from sdrf_pipelines.sdrf.validators import SDRFValidator, get_validator
 from sdrf_pipelines.utils.error_codes import ErrorCode
 from sdrf_pipelines.utils.exceptions import LogicError
+
+CURRENT_SPEC_VERSION = (2, 0, 0)
+BACKBONE_TEMPLATES = ("base", "sample-metadata", "ms-proteomics")
+REPLICATE_COLUMNS = ("characteristics[biological replicate]", "comment[technical replicate]")
+
+
+def _declared_version(value: str | None) -> tuple[int, ...] | None:
+    """Parse a declared version such as 'v1.1.0' or '2.0.0-dev'; None if absent or unparseable."""
+    if not value:
+        return None
+    version = _parse_version_tuple(value.strip().lstrip("vV"))
+    return None if version == (0,) else version
 
 
 class SchemaValidator:
@@ -74,6 +86,8 @@ class SchemaValidator:
         """Apply global (schema-level) validators."""
         errors = []
         required_columns = [col.name for col in schema.columns if col.requirement == RequirementLevel.REQUIRED]
+        # A replicate column may be left out, but once present every row needs a value
+        required_columns += [col for col in REPLICATE_COLUMNS if col in df.columns and col not in required_columns]
 
         for validator_config in schema.validators:
             # Copy params to avoid mutating the original configuration
@@ -100,6 +114,59 @@ class SchemaValidator:
                         column=col_name,
                         error_type=logging.ERROR,
                         suggestion=f"Add the column '{col_name}' to your SDRF file with appropriate values.",
+                    )
+                )
+        return errors
+
+    def _validate_replicate_columns(
+        self, df: pd.DataFrame | SDRFDataFrame, schema: SchemaDefinition
+    ) -> list[LogicError]:
+        """Warn for each recommended replicate column that is absent from the file."""
+        return [
+            LogicError.from_code(
+                ErrorCode.MISSING_RECOMMENDED_REPLICATE_COLUMN,
+                column=col.name,
+                error_type=logging.WARNING,
+            )
+            for col in schema.columns
+            if col.name in REPLICATE_COLUMNS
+            and col.requirement == RequirementLevel.RECOMMENDED
+            and col.name not in df.columns
+        ]
+
+    def _validate_declared_versions(self, df: pd.DataFrame | SDRFDataFrame) -> list[LogicError]:
+        """Warn when the file declares a spec or backbone template version older than v2.0.0."""
+        if not isinstance(df, SDRFDataFrame) or not df.metadata:
+            return []
+        errors: list[LogicError] = []
+        spec_value = df.metadata.get_version()
+        spec_version = _declared_version(spec_value)
+        if spec_version and spec_version < CURRENT_SPEC_VERSION:
+            detail = "legacy 1.0 format" if spec_version[:2] == (1, 0) else "pre-release of v2.0.0"
+            errors.append(
+                LogicError.from_code(
+                    ErrorCode.SPEC_VERSION_OUTDATED,
+                    column="comment[sdrf version]",
+                    value=spec_value,
+                    error_type=logging.WARNING,
+                    detail=detail,
+                )
+            )
+        seen: set[tuple[str, str]] = set()
+        for declared in df.metadata.get_templates():
+            name, value = declared.get("template"), declared.get("version")
+            if name not in BACKBONE_TEMPLATES or not value or (name, value) in seen:
+                continue
+            seen.add((name, value))
+            version = _declared_version(value)
+            if version and version < CURRENT_SPEC_VERSION:
+                errors.append(
+                    LogicError.from_code(
+                        ErrorCode.TEMPLATE_VERSION_OUTDATED,
+                        column="comment[sdrf template]",
+                        value=value,
+                        error_type=logging.WARNING,
+                        template=name,
                     )
                 )
         return errors
@@ -200,6 +267,7 @@ class SchemaValidator:
         schema_name: str,
         use_ols_cache_only: bool = False,
         skip_ontology: bool = False,
+        strict_ontology: bool = False,
     ) -> list[LogicError]:
         """Validate a DataFrame against a schema.
 
@@ -208,6 +276,8 @@ class SchemaValidator:
             schema_name: Name of the schema to validate against
             use_ols_cache_only: If True, use only cached OLS data
             skip_ontology: If True, skip ontology term validation
+            strict_ontology: If True, report every term that is not found in the column's ontologies as an
+                error, also where the template or an offline lookup (use_ols_cache_only) would report a warning
         Returns:
             List of validation errors
         """
@@ -219,9 +289,16 @@ class SchemaValidator:
 
         errors.extend(self._apply_global_validators(df, schema, use_ols_cache_only, skip_ontology))
         errors.extend(self._validate_required_columns(df, schema))
+        errors.extend(self._validate_declared_versions(df))
+        errors.extend(self._validate_replicate_columns(df, schema))
 
         for column_def in schema.columns:
             errors.extend(self._process_column_validation(df, column_def, use_ols_cache_only, skip_ontology))
+
+        if strict_ontology:
+            for error in errors:
+                if error.error_code == ErrorCode.ONTOLOGY_TERM_NOT_FOUND:
+                    error.error_type = logging.ERROR
 
         return errors
 

@@ -48,7 +48,7 @@ def test_validate_srdf_fails_on_bad_file2(shared_datadir, on_tmpdir):
     test_sdrf = shared_datadir / "PXD001819/PXD001819.sdrf.tsv"
     result = run_and_check_status_code(cli, ["validate-sdrf", "--sdrf_file", str(test_sdrf)], 1)
 
-    expected_error = "Required column 'characteristics[biological replicate]'"
+    expected_error = "Required column 'technology type'"
     assert expected_error in result.output, result.output
 
 
@@ -82,6 +82,7 @@ def test_on_reference_sdrf(file_subpath, shared_datadir, on_tmpdir):
         "There were validation errors." in result.output
         or "Everything seems to be fine. Well done." in result.output
         or "Most seems to be fine. There were only warnings." in result.output
+        or "There were only warnings, but" in result.output
     )
 
 

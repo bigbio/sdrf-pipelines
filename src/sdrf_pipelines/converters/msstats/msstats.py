@@ -2,6 +2,8 @@ import re
 
 import pandas as pd
 
+from sdrf_pipelines.converters.base import TECHNICAL_REPLICATE_UNKNOWN
+
 # example:  parse_sdrf convert-msstats -s ./testdata/PXD000288.sdrf.tsv -o ./test1.csv
 
 
@@ -89,6 +91,9 @@ class Msstats:
                 Experiments.append(row["source name"] + "_" + str(row["comment[technical replicate]"]))
             else:
                 Experiments.append(row["source name"] + "_" + "1")
+                # The fallback is only written in the Experiment column (MaxQuant output)
+                if maxqtomsstats:
+                    self.warnings[TECHNICAL_REPLICATE_UNKNOWN] = self.warnings.get(TECHNICAL_REPLICATE_UNKNOWN, 0) + 1
 
         data["BioReplicate"] = value
 
@@ -100,6 +105,8 @@ class Msstats:
         if maxqtomsstats:
             data["Experiment"] = Experiments
         pd.DataFrame(data).to_csv(annotation_path, index=False)
+        for message, count in self.warnings.items():
+            print(f'WARNING: "{message}" occurred {count} times.')
 
     def combine_factors_to_conditions(self, factor_cols: list[str], row: pd.Series) -> str:
         all_factors = [str(v) for v in row[factor_cols]]

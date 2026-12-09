@@ -12,6 +12,7 @@ from collections import Counter
 
 import pandas as pd
 
+from sdrf_pipelines.converters.base import TECHNICAL_REPLICATE_UNKNOWN
 from sdrf_pipelines.converters.openms.constants import (
     ENZYME_MAPPINGS,
     ITRAQ_4PLEX,
@@ -242,6 +243,7 @@ class OpenMS:
                 f2c.file2technical_rep[raw] = technical_replicate
         else:
             f2c.file2technical_rep[raw] = "1"
+            self.warnings[TECHNICAL_REPLICATE_UNKNOWN] = self.warnings.get(TECHNICAL_REPLICATE_UNKNOWN, 0) + 1
 
         # Store highest replicate number for this source name
         if source_name in source_name2n_reps:
