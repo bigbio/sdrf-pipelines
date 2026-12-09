@@ -17,7 +17,7 @@ class SDRFMetadata:
 
     Supports both:
     - Header-based metadata (legacy format with #key=value lines)
-    - Column-based metadata (v1.1.0+ format with comment[sdrf *] columns)
+    - Column-based metadata (v2.0.0 format with comment[sdrf *] columns)
     """
 
     def __init__(
@@ -40,7 +40,7 @@ class SDRFMetadata:
         if str_content:
             self._parse_headers(str_content)
 
-        # Parse column-based metadata (v1.1.0+)
+        # Parse column-based metadata (v2.0.0)
         if df is not None:
             self._parse_columns(df)
 
@@ -71,7 +71,7 @@ class SDRFMetadata:
                         self.annotation_tool = data["source"]
 
     def _parse_columns(self, df: pd.DataFrame):
-        """Parse metadata from column values (v1.1.0+ format)."""
+        """Parse metadata from column values (v2.0.0 format)."""
         if df.empty:
             return
 
@@ -339,7 +339,7 @@ def read_sdrf(sdrf_file: str | Path | io.StringIO) -> SDRFDataFrame:
         df, metadata = _read_sdrf_file(sdrf_file)
     if not df.empty:
         sdrf_df = SDRFDataFrame(df)
-        # Parse metadata from both headers (legacy) and columns (v1.1.0+)
+        # Parse metadata from both headers (legacy) and columns (v2.0.0)
         sdrf_df.metadata = SDRFMetadata(str_content=metadata, df=df)
         return sdrf_df
     raise ValueError("No valid data found in the file")

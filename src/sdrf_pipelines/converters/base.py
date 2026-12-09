@@ -8,6 +8,12 @@ import pandas as pd
 # Common regex pattern for sample identifiers
 SAMPLE_IDENTIFIER_PATTERN = re.compile(r"sample (\d+)$", re.IGNORECASE)
 
+TECHNICAL_REPLICATE_UNKNOWN = (
+    "comment[technical replicate] is absent, so the technical replicate structure is unknown. "
+    "Every run is written as technical replicate 1; add the column if runs of the same sample "
+    "are repeated injections."
+)
+
 
 class BaseConverter(ABC):
     """Base class for SDRF file converters.
