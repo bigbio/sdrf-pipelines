@@ -91,7 +91,9 @@ class Msstats:
                 Experiments.append(row["source name"] + "_" + str(row["comment[technical replicate]"]))
             else:
                 Experiments.append(row["source name"] + "_" + "1")
-                self.warnings[TECHNICAL_REPLICATE_UNKNOWN] = self.warnings.get(TECHNICAL_REPLICATE_UNKNOWN, 0) + 1
+                # The fallback is only written in the Experiment column (MaxQuant output)
+                if maxqtomsstats:
+                    self.warnings[TECHNICAL_REPLICATE_UNKNOWN] = self.warnings.get(TECHNICAL_REPLICATE_UNKNOWN, 0) + 1
 
         data["BioReplicate"] = value
 

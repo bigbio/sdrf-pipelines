@@ -456,7 +456,7 @@ class DiaNN(BaseConverter):
         ms1 = self._extract_scan_range(row, "ms1")
         if window[0] is None:
             return ms1
-        if ms1[0] is not None and ms1 != window:
+        if ms1[0] is not None and ms1[1] is not None and ms1 != window:
             self.add_warning(
                 f"Both a DIA scan window ({window[0]:g}-{window[1]:g}) and an MS1 scan range "
                 f"({ms1[0]:g}-{ms1[1]:g}) are annotated; using the DIA scan window for the precursor m/z range"

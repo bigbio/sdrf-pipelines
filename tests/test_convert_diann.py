@@ -494,6 +494,19 @@ class TestDiannDiaScanWindow:
         assert "--max-pr-mz 1500.0" in content
         assert any("Only one of comment[scan window lower limit]" in w for w in converter.warnings)
 
+    def test_scan_window_with_incomplete_ms1_range(self):
+        # only the MS1 lower bound is annotated: no warning comparing the ranges, and no crash formatting it
+        row = pd.Series(
+            {
+                "comment[scan window lower limit]": "400",
+                "comment[scan window upper limit]": "1000",
+                "comment[ms min mz]": "100 m/z",
+            }
+        )
+        converter = DiaNN()
+        assert converter._extract_precursor_range(row) == (400.0, 1000.0)
+        assert not any("DIA scan window" in w for w in converter.warnings)
+
     def test_inverted_scan_window_raises_error(self, diann_data_dir, on_tmpdir):
         with pytest.raises(ValueError, match="Inverted DIA scan window"):
             DiaNN().diann_convert(str(diann_data_dir / "scan_window_inverted.sdrf.tsv"))
