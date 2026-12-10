@@ -15,6 +15,7 @@
 - Add validate-sdrf-simple command to quickly validate a sdrf file
 - Add cryptographic proof generation to the `validate-sdrf` command.
 - Add new options to several commands, including `convert-openms`, `convert-maxquant`, and `validate-sdrf`.
+- Add two schema-level cross-column validators for single-cell files (bigbio/sdrf-annotated-datasets#6793): `single_cell_count` (a `single cell` row must not report more than one cell per well) and `organism_identity_consistency` (the organism of a row must agree with a taxon that its cell type or cell line names). Templates enable them in their `validators` list.
 
 ### Performance
 - The ontology cache backend no longer builds a Python dict of every term when an ontology is loaded (NCBITaxon has ~2.7M): labels are indexed lazily with pandas, so `validate-sdrf` startup is about 4x faster
