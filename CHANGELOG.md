@@ -1,6 +1,8 @@
 # History of changes for sdrf-pipelines
 
-## Version 1.0.0 From 0.0.32
+## Version 2.0.0 (changes since 0.1.7)
+
+From this release, the major version of sdrf-pipelines follows the major version of the SDRF-Proteomics specification it implements: sdrf-pipelines 2.x implements SDRF-Proteomics 2.x. Minor and patch versions are independent of the specification.
 
 ### Development
 - GitHub action workflow set to use python 3.10 and add mypy and verification of conda recipe into the test suite
