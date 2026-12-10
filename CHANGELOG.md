@@ -4,11 +4,33 @@
 
 From this release, the major version of sdrf-pipelines follows the major version of the SDRF-Proteomics specification it implements: sdrf-pipelines 2.x implements SDRF-Proteomics 2.x. Minor and patch versions are independent of the specification.
 
+### Specification support
+- Validate against SDRF-Proteomics v2.0.0 by default: the `sdrf-templates` submodule points at the v2.0.0 templates, so `characteristics[biological replicate]` and `comment[technical replicate]` are no longer reported as missing required columns (#378).
+- New warning `MISSING_RECOMMENDED_REPLICATE_COLUMN`, one per absent replicate column where the template marks it `recommended` (#378).
+- New warnings `SPEC_VERSION_OUTDATED` (`comment[sdrf version]` below v2.0.0) and `TEMPLATE_VERSION_OUTDATED` (`base`, `sample-metadata` or `ms-proteomics` declared below v2.0.0). Files that declare older versions are still validated against the current templates and stay valid (#378).
+- The legacy template header `#template=ms-proteomics;version=v1.1.0` is parsed into a template name and version, so `TEMPLATE_VERSION_OUTDATED` also fires for it (#382).
+
+### New features
+- `validate-sdrf --strict-ontology` (and `SchemaValidator.validate(..., strict_ontology=True)`): report every term that is not found in the column's ontologies as an error, also where the template sets a warning level or where `--use_ols_cache_only` would downgrade a miss to a warning. Off by default. Checks that could not be done without a live lookup stay warnings, and when there are only warnings the final summary says how many ontology checks could not be verified (#374).
+- Two schema-level cross-column validators for single-cell files (bigbio/sdrf-annotated-datasets#6793): `single_cell_count` (a `single cell` row must not report more than one cell per well) and `organism_identity_consistency` (the organism of a row must agree with a taxon that its cell type or cell line names). Templates enable them in their `validators` list (#383).
+- DIA-NN converter: `comment[scan window lower limit]` / `comment[scan window upper limit]` (the DIA m/z range of the dia-acquisition template) set `MS1MinMz`/`MS1MaxMz` and `--min-pr-mz`/`--max-pr-mz`, taking precedence over the MS1 acquisition range, with a warning when both are present and differ (#368, #369).
+
+### Bug fixes
+- `SchemaRegistry` raises `TemplatesNotFoundError` (a `FileNotFoundError`) when the bundled templates are missing, e.g. after a clone without `--recurse-submodules`, instead of failing later with "Schema 'ms-proteomics' not found in registry" (#373).
+- Column order validator: a column's type is read from the start of its name, so `comment[characteristics source]` and `factor value[comment]` are no longer reported as misplaced (#365).
+- DIA-NN converter: no longer crashes with a `TypeError` when a DIA scan window is annotated together with only one MS1 bound (#382).
+- MSstats converter: the "every run is written as technical replicate 1" warning is printed only when that value is written, i.e. with `maxqtomsstats` (#382).
+
+### Chores
+- CI: the `sdrf-templates` sync workflow opens its PR against `dev`.
+
+## Changes from 0.0.32 to 0.1.7
+
 ### Development
 - GitHub action workflow set to use python 3.10 and add mypy and verification of conda recipe into the test suite
 - GitHub action workflow remove python 3.9 from testing
 - Add isort and mypy into pre-commit hooks
-- Usage of poetry for dependency management and packaging
+- Package build with hatchling, version from git tags with hatch-vcs
 
 ### Major Changes
 - Add yaml-defined schemas for validation and schema inheritance with improve support for multiple ontologies
@@ -17,15 +39,12 @@ From this release, the major version of sdrf-pipelines follows the major version
 - Add validate-sdrf-simple command to quickly validate a sdrf file
 - Add cryptographic proof generation to the `validate-sdrf` command.
 - Add new options to several commands, including `convert-openms`, `convert-maxquant`, and `validate-sdrf`.
-- Add two schema-level cross-column validators for single-cell files (bigbio/sdrf-annotated-datasets#6793): `single_cell_count` (a `single cell` row must not report more than one cell per well) and `organism_identity_consistency` (the organism of a row must agree with a taxon that its cell type or cell line names). Templates enable them in their `validators` list.
 
 ### Performance
 - The ontology cache backend no longer builds a Python dict of every term when an ontology is loaded (NCBITaxon has ~2.7M): labels are indexed lazily with pandas, so `validate-sdrf` startup is about 4x faster
 - `validate-sdrf` reuses its schema registry for the validation proof instead of loading all templates a second time
 
-### Bug Fixes (from v0.0.33)
-- `validate-sdrf --strict-ontology` (and `SchemaValidator.validate(..., strict_ontology=True)`): report every term that is not found in the column's ontologies as an error, also where the template sets a warning level or where `--use_ols_cache_only` would downgrade a miss to a warning. Off by default, so existing behaviour is unchanged. Checks that could not be done without a live lookup (e.g. accession agreement offline) stay warnings, and when there are only warnings, the final summary says how many ontology checks could not be verified instead of "Most seems to be fine" (#370)
-- DIA-NN converter: `comment[scan window lower limit]` / `comment[scan window upper limit]` (the DIA m/z range of the dia-acquisition template) were ignored, so DIA SDRFs annotated with the template gave DIA-NN no precursor m/z limits. They now set `MS1MinMz`/`MS1MaxMz` and `--min-pr-mz`/`--max-pr-mz`, taking precedence over the MS1 acquisition range, with a warning when both are present and differ (#368)
+### Bug Fixes
 - Fixed Unimod modification matching bugs in OpenMS module
 - Added fallback to match modifications by name when accession lookup fails
 - Added `get_by_name()` method to UnimodDatabase for name-based modification lookup
