@@ -20,6 +20,7 @@ From this release, the major version of sdrf-pipelines follows the major version
 - Column order validator: a column's type is read from the start of its name, so `comment[characteristics source]` and `factor value[comment]` are no longer reported as misplaced (#365).
 - DIA-NN converter: no longer crashes with a `TypeError` when a DIA scan window is annotated together with only one MS1 bound (#382).
 - MSstats converter: the "every run is written as technical replicate 1" warning is printed only when that value is written, i.e. with `maxqtomsstats` (#382).
+- OpenMS converter: a modification that is not in Unimod is left out of the OpenMS parameters with a warning, as the MaxQuant converter does, instead of stopping the conversion with "only UNIMOD modifications supported" (#258).
 
 - Ontology cache: a build that is not a release downloads the parquet files from the commit it was built from, not from `main`, so a later change on `main` no longer breaks its hash check. The commit is recorded at build time in `sdrf_pipelines/_build_info.py` by a hatch build hook. A source checkout copies the files in its `data/ontologies` into the cache when they have the registered hash, without downloading (#371).
 
