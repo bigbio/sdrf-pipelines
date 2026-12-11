@@ -203,6 +203,7 @@ class SchemaValidator:
             params = {**validator_config.params, "use_ols_cache_only": use_ols_cache_only}
             if validator_config.validator_name == "empty_cells":
                 params["required_columns"] = required_columns
+                params["optional_columns"] = [col for col in df.columns if col not in required_columns]
             temp_config = ValidatorConfig(validator_name=validator_config.validator_name, params=params)
             validator = self._create_validator_instance(temp_config, skip_ontology=skip_ontology)
             if validator:
@@ -406,7 +407,36 @@ class SchemaValidator:
         schema = self.registry.get_schema(schema_name)
         if not schema:
             raise ValueError(f"Schema '{schema_name}' not found in registry")
+        return self.validate_schema(df, schema, use_ols_cache_only, skip_ontology, strict_ontology)
 
+    def validate_templates(
+        self,
+        df: pd.DataFrame | SDRFDataFrame,
+        schema_names: list[str] | tuple[str, ...],
+        use_ols_cache_only: bool = False,
+        skip_ontology: bool = False,
+        strict_ontology: bool = False,
+    ) -> list[LogicError]:
+        """Validate a DataFrame against several schemas used together, and return all their findings.
+
+        Each schema is applied as it stands in the combination (see SchemaRegistry.effective_schemas):
+        exclusions between templates are honoured, and a duplicate check one template relaxes is not
+        reapplied in its stricter inherited form by another.
+        """
+        errors: list[LogicError] = []
+        for schema in self.registry.effective_schemas(list(schema_names)).values():
+            errors.extend(self.validate_schema(df, schema, use_ols_cache_only, skip_ontology, strict_ontology))
+        return errors
+
+    def validate_schema(
+        self,
+        df: pd.DataFrame | SDRFDataFrame,
+        schema: SchemaDefinition,
+        use_ols_cache_only: bool = False,
+        skip_ontology: bool = False,
+        strict_ontology: bool = False,
+    ) -> list[LogicError]:
+        """Validate a DataFrame against a schema definition (see validate)."""
         errors: list[LogicError] = []
 
         errors.extend(self._apply_global_validators(df, schema, use_ols_cache_only, skip_ontology))

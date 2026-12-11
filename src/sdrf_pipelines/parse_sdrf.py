@@ -305,19 +305,19 @@ def validate_sdrf(
         template_content = "\n".join(contents)
 
     # Validate against every requested template and aggregate the errors so that all
-    # declared templates' rules are enforced (see issue #312). Duplicate errors shared
+    # declared templates' rules are enforced (see issue #312), each as it applies in the combination
+    # (exclusions, #333; overridden duplicate checks, #354). Duplicate errors shared
     # across templates are removed later via the error DataFrame de-duplication.
     errors: list[LogicError] = list(template_warnings)
-    for template in templates:
-        errors.extend(
-            validator.validate(
-                sdrf_df,
-                template,
-                use_ols_cache_only,
-                skip_ontology=skip_ontology,
-                strict_ontology=strict_ontology,
-            )
+    errors.extend(
+        validator.validate_templates(
+            sdrf_df,
+            templates,
+            use_ols_cache_only,
+            skip_ontology=skip_ontology,
+            strict_ontology=strict_ontology,
         )
+    )
     errors_not_warnings = [error for error in errors if error.error_type == logging.ERROR]
     # Warnings for ontology checks that could not be done (no live lookup), counted once per message
     unverified_warnings = {
