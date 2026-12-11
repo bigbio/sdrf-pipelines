@@ -295,8 +295,7 @@ class SDRFDataFrame(BaseModel):
         registry = SchemaRegistry()
         validator = SchemaValidator(registry)
         templates, errors = resolve_templates(self, registry, [template] if template else None)
-        for schema_name in templates:
-            errors.extend(validator.validate(self, schema_name, **kwargs))
+        errors.extend(validator.validate_templates(self, templates, **kwargs))
         # Findings shared by several templates (a missing declaration, a cell convention) are reported once
         unique: dict[tuple[Any, ...], "LogicError"] = {}
         for error in errors:

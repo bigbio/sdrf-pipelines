@@ -1739,7 +1739,7 @@ class EmptyCellValidator(SDRFValidator):
         Returns:
             List of LogicError for empty cells in required columns
         """
-        errors: list[LogicError] = []
+        errors: list[LogicError] = self._empty_optional_cells(df)
 
         # Get required columns from params - only check these columns
         required_columns = self.params.get("required_columns", [])
@@ -1794,6 +1794,32 @@ class EmptyCellValidator(SDRFValidator):
                 )
             )
 
+        return errors
+
+    def _empty_optional_cells(self, df: pd.DataFrame | SDRFDataFrame) -> list[LogicError]:
+        """One warning per column that is not required but has empty cells (#239)."""
+        # An unknown value is written 'not available' (or 'not applicable'); tools such as quantms fail on an
+        # empty cell, for example in comment[precursor mass tolerance].
+        frame = df.df if isinstance(df, SDRFDataFrame) else df
+        if frame is None:
+            return []
+        optional = set(self.params.get("optional_columns", []))
+        # A header may repeat (comment[modification parameters]); its empty cells are counted across all copies
+        counts: dict[str, int] = {}
+        for i in range(frame.shape[1]):
+            column = re.sub(r"\]\.\d+$", "]", str(frame.columns[i]))
+            if column not in optional:
+                continue
+            values = frame.iloc[:, i]
+            empty = int((values.isna() | (values.astype(str).str.strip().isin(["", "nan"]))).sum())
+            counts[column] = counts.get(column, 0) + empty
+        errors: list[LogicError] = [
+            LogicError.from_code(
+                ErrorCode.EMPTY_CELLS_IN_COLUMN, column=column, count=count, error_type=logging.WARNING
+            )
+            for column, count in counts.items()
+            if count
+        ]
         return errors
 
 

@@ -62,6 +62,7 @@ class ErrorCode(str, Enum):
 
     # Content errors
     EMPTY_CELL = "EMPTY_CELL"
+    EMPTY_CELLS_IN_COLUMN = "EMPTY_CELLS_IN_COLUMN"
     INVALID_VALUE = "INVALID_VALUE"
     NOT_APPLICABLE_NOT_ALLOWED = "NOT_APPLICABLE_NOT_ALLOWED"
     NOT_AVAILABLE_NOT_ALLOWED = "NOT_AVAILABLE_NOT_ALLOWED"
@@ -120,6 +121,7 @@ _ERROR_CATEGORY_MAP = {
     ErrorCode.ONTOLOGY_SYNONYM_USED: ErrorCategory.ONTOLOGY,
     # Content
     ErrorCode.EMPTY_CELL: ErrorCategory.CONTENT,
+    ErrorCode.EMPTY_CELLS_IN_COLUMN: ErrorCategory.CONTENT,
     ErrorCode.INVALID_VALUE: ErrorCategory.CONTENT,
     ErrorCode.NOT_APPLICABLE_NOT_ALLOWED: ErrorCategory.CONTENT,
     ErrorCode.NOT_AVAILABLE_NOT_ALLOWED: ErrorCategory.CONTENT,
@@ -205,6 +207,9 @@ ERROR_MESSAGE_TEMPLATES: dict[ErrorCode, str] = {
     ),
     # Content
     ErrorCode.EMPTY_CELL: "Empty value found Row: {row}, Column: {column}, Source: {source_name}",
+    ErrorCode.EMPTY_CELLS_IN_COLUMN: (
+        "Column '{column}' has {count} empty cell(s): write 'not available' or 'not applicable' instead"
+    ),
     ErrorCode.INVALID_VALUE: "Invalid value '{value}' - must be one of the allowed values",
     ErrorCode.NOT_APPLICABLE_NOT_ALLOWED: (
         "Column '{column}' contains 'not applicable' values but requires actual values"
