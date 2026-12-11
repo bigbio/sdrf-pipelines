@@ -121,6 +121,14 @@ def test_programmatic_validation_uses_the_declared_template() -> None:
 # Missing declarations
 
 
+def test_programmatic_validation_keeps_each_location() -> None:
+    row = [value + " " if value in ("liver", "hepatocyte") else value for value in HUMAN_ROW]
+    sdrf = _sdrf(HUMAN_COLUMNS, row)
+    errors = sdrf.validate_sdrf(template="ms-proteomics", skip_ontology=True)
+    trailing = [e for e in errors if "railing whitespace" in e.message]
+    assert {e.column for e in trailing} == {"characteristics[organism part]", "characteristics[cell type]"}
+
+
 def _declaration_warnings(sdrf: SDRFDataFrame) -> list[Any]:
     errors = sdrf.validate_sdrf(template="ms-proteomics", skip_ontology=True)
     return [e for e in errors if e.error_code == ErrorCode.MISSING_VERSION_DECLARATION]
@@ -223,6 +231,11 @@ def test_exact_synonym_is_accepted_with_a_warning() -> None:
 def test_template_loader_keeps_ratios_as_strings() -> None:
     data = yaml.load("values: [50:1, 100:1, 1_000, 30, 2.5, 1e3, 0x1f, true]", Loader=TemplateLoader)  # nosec B506
     assert data["values"] == ["50:1", "100:1", "1_000", 30, 2.5, 1000.0, 31, True]
+
+
+def test_template_loader_keeps_zero_padded_numbers_as_strings() -> None:
+    data = yaml.load("values: [09, 010, 0, -5, 0o17]", Loader=TemplateLoader)  # nosec B506
+    assert data["values"] == ["09", "010", 0, -5, 15]
 
 
 def test_crosslinking_ratio_examples_load_as_strings(registry: SchemaRegistry) -> None:

@@ -26,7 +26,8 @@ class TemplateLoader(yaml.SafeLoader):  # pylint: disable=too-many-ancestors
 
     # PyYAML follows YAML 1.1, where ``50:1`` is a base-60 integer (3001) and ``1_000`` is 1000. Template
     # values such as cross-linker ratios must stay strings, so only decimal, octal (0o) and hex (0x)
-    # integers and plain decimal floats are resolved as numbers.
+    # integers and plain decimal floats are resolved as numbers. Zero-padded integers such as ``09`` or
+    # ``010`` stay strings: YAML 1.1 would read them as octal, or fail on ``09``.
 
 
 TemplateLoader.yaml_implicit_resolvers = {
@@ -34,12 +35,13 @@ TemplateLoader.yaml_implicit_resolvers = {
     for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
 }
 TemplateLoader.add_implicit_resolver(
-    _YAML_INT, re.compile(r"^(?:[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$"), list("-+0123456789")
+    _YAML_INT, re.compile(r"^(?:[-+]?(?:0|[1-9][0-9]*)|0o[0-7]+|0x[0-9a-fA-F]+)$"), list("-+0123456789")
 )
 TemplateLoader.add_implicit_resolver(
     _YAML_FLOAT,
     re.compile(
-        r"^(?:[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$"
+        r"^(?:[-+]?(?:\.[0-9]+|[0-9]+\.[0-9]*)(?:[eE][-+]?[0-9]+)?|[-+]?[0-9]+[eE][-+]?[0-9]+"
+        r"|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$"
     ),
     list("-+0123456789."),
 )

@@ -298,9 +298,10 @@ class SDRFDataFrame(BaseModel):
         for schema_name in templates:
             errors.extend(validator.validate(self, schema_name, **kwargs))
         # Findings shared by several templates (a missing declaration, a cell convention) are reported once
-        unique: dict[tuple[Any, str, Any], "LogicError"] = {}
+        unique: dict[tuple[Any, ...], "LogicError"] = {}
         for error in errors:
-            unique.setdefault((error.error_code, error.message, error.error_type), error)
+            key = (error.error_code, error.message, error.error_type, error.row, error.column, error.value)
+            unique.setdefault(key, error)
         return list(unique.values())
 
 
