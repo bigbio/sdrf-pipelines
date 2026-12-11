@@ -27,6 +27,8 @@ From this release, the major version of sdrf-pipelines follows the major version
 - MSstats converter: the "every run is written as technical replicate 1" warning is printed only when that value is written, i.e. with `maxqtomsstats` (#382).
 - With `--use_ols_cache_only`, a parent-term check that cannot be done offline is reported as `ONTOLOGY_PARENT_UNVERIFIED` ("could not check ... without a live ontology lookup") instead of claiming that the accession is not under the parent, e.g. for `PRIDE:0000627` under `PRIDE:0000659` (#384).
 - Templates are read without YAML 1.1 base-60 numbers, so a value such as `50:1` stays a string instead of becoming `3001`. A test checks that every example of a `pattern` column matches its pattern (#384).
+- OpenMS converter: a modification that is not in Unimod is left out of the OpenMS parameters with a warning, as the MaxQuant converter does, instead of stopping the conversion with "only UNIMOD modifications supported" (#258).
+- Ontology cache: a build that is not a release downloads the parquet files from the commit it was built from, not from `main`, so a later change on `main` no longer breaks its hash check. The commit is recorded at build time in `sdrf_pipelines/_build_info.py` by a hatch build hook. A source checkout copies the files in its `data/ontologies` into the cache when they have the registered hash, without downloading (#371).
 
 ### Chores
 - CI: the `sdrf-templates` sync workflow opens its PR against `dev`.
