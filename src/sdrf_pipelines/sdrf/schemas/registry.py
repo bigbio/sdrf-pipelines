@@ -22,12 +22,11 @@ _YAML_FLOAT = "tag:yaml.org,2002:float"
 
 
 class TemplateLoader(yaml.SafeLoader):  # pylint: disable=too-many-ancestors
-    """Safe YAML loader that reads plain numbers the YAML 1.2 way.
+    """Safe YAML loader that reads plain numbers the YAML 1.2 way."""
 
-    PyYAML follows YAML 1.1, where ``50:1`` is a base-60 integer (3001) and ``1_000`` is 1000. Template
-    values such as cross-linker ratios must stay strings, so only decimal, octal (0o) and hex (0x)
-    integers and plain decimal floats are resolved as numbers.
-    """
+    # PyYAML follows YAML 1.1, where ``50:1`` is a base-60 integer (3001) and ``1_000`` is 1000. Template
+    # values such as cross-linker ratios must stay strings, so only decimal, octal (0o) and hex (0x)
+    # integers and plain decimal floats are resolved as numbers.
 
 
 TemplateLoader.yaml_implicit_resolvers = {

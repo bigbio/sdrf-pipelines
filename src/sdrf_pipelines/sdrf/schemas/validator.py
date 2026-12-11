@@ -52,15 +52,11 @@ def declared_template_names(df: pd.DataFrame | SDRFDataFrame) -> list[str]:
 def resolve_templates(
     df: pd.DataFrame | SDRFDataFrame, registry: SchemaRegistry, requested: list[str] | tuple[str, ...] | None = None
 ) -> tuple[list[str], list[LogicError]]:
-    """Choose the templates to validate a file against.
-
-    Templates given by the caller are used as they are. Otherwise the templates the file declares in
-    comment[sdrf template] are used, and ms-proteomics when the file declares none that are available.
-
-    Returns:
-        The template names, and warnings for declared templates that are not available or that differ
-        from the templates given by the caller.
-    """
+    """Choose the templates to validate a file against."""
+    # Templates given by the caller are used as they are. Otherwise the templates the file declares in
+    # comment[sdrf template] are used, and ms-proteomics when the file declares none that are available.
+    # Also returns warnings for declared templates that are not available or that differ from the
+    # templates given by the caller.
     declared = declared_template_names(df)
     available = set(registry.get_schema_names())
     warnings = [
@@ -101,12 +97,10 @@ def _columns(df: pd.DataFrame | SDRFDataFrame) -> list[tuple[str, pd.Series]]:
 
 
 def validate_cell_conventions(df: pd.DataFrame | SDRFDataFrame) -> list[LogicError]:
-    """Check the cell conventions every SDRF follows, whatever its templates.
-
-    - Reserved words (not available, not applicable, anonymized, pooled) MUST be lowercase: an error.
-    - Key=value cells MUST list NT first, then AC, then any other keys: a warning, because many
-      existing files write AC= first and every consumer reads the keys by name.
-    """
+    """Check the cell conventions every SDRF follows, whatever its templates."""
+    # - Reserved words (not available, not applicable, anonymized, pooled) MUST be lowercase: an error.
+    # - Key=value cells MUST list NT first, then AC, then any other keys: a warning, because many
+    #   existing files write AC= first and every consumer reads the keys by name.
     errors: list[LogicError] = []
     for column, values in _columns(df):
         cells = values.dropna().astype(str).str.strip()
