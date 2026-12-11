@@ -1804,24 +1804,22 @@ class EmptyCellValidator(SDRFValidator):
         if frame is None:
             return []
         optional = set(self.params.get("optional_columns", []))
-        warned: set[str] = set()
-        errors: list[LogicError] = []
+        # A header may repeat (comment[modification parameters]); its empty cells are counted across all copies
+        counts: dict[str, int] = {}
         for i in range(frame.shape[1]):
             column = re.sub(r"\]\.\d+$", "]", str(frame.columns[i]))
-            if column not in optional or column in warned:
+            if column not in optional:
                 continue
             values = frame.iloc[:, i]
             empty = int((values.isna() | (values.astype(str).str.strip().isin(["", "nan"]))).sum())
-            if empty:
-                warned.add(column)
-                errors.append(
-                    LogicError.from_code(
-                        ErrorCode.EMPTY_CELLS_IN_COLUMN,
-                        column=column,
-                        count=empty,
-                        error_type=logging.WARNING,
-                    )
-                )
+            counts[column] = counts.get(column, 0) + empty
+        errors: list[LogicError] = [
+            LogicError.from_code(
+                ErrorCode.EMPTY_CELLS_IN_COLUMN, column=column, count=count, error_type=logging.WARNING
+            )
+            for column, count in counts.items()
+            if count
+        ]
         return errors
 
 

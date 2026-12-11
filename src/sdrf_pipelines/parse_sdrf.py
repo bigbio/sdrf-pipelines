@@ -187,10 +187,10 @@ def maxquant_from_sdrf(
     "-t",
     "templates",
     help=(
-        "Template(s) to validate the SDRF against. May be given multiple times; the SDRF is then validated "
-        "against the union of all templates and every template's required columns and value patterns are "
-        "enforced. Default: the templates the file declares in comment[sdrf template], or ms-proteomics when "
-        "it declares none."
+        "Template(s) to validate the SDRF against. May be given multiple times; each template's rules are then "
+        "applied as they stand in the combination: columns that come only from a template another one excludes "
+        "are not required, and a check a template overrides is not reapplied in its inherited form. Default: "
+        "the templates the file declares in comment[sdrf template], or ms-proteomics when it declares none."
     ),
     default=(),
     multiple=True,
@@ -252,9 +252,10 @@ def validate_sdrf(
     """
     Command to validate the SDRF file. The validation is based on the template provided by the user.
     User can select one or more templates to be used for validation. When several ``--template`` values are
-    provided, the SDRF is validated against the union of all of them, so every template's required columns and
-    value patterns are enforced in a single run. If no template is provided, the templates declared in the
-    file's comment[sdrf template] columns are used, or ms-proteomics when the file declares none.
+    provided, each template's rules are applied as they stand in the combination: columns that come only from
+    a template another one excludes are not required, and a check a template overrides is not reapplied in its
+    inherited form. If no template is provided, the templates declared in the file's comment[sdrf template]
+    columns are used, or ms-proteomics when the file declares none.
 
     @param sdrf_file: SDRF file to be validated
     @param templates: one or more templates to be used for validation
@@ -618,8 +619,9 @@ def validate_sdrf_simple(sdrf_file: str, template: Optional[str], use_ols_cache_
     sdrf_df = read_sdrf(sdrf_file)
 
     templates, errors = resolve_templates(sdrf_df, registry, [template] if template else None)
-    for name in templates:
-        errors.extend(validator.validate(sdrf_df, name, use_ols_cache_only, skip_ontology=skip_ontology))
+    errors.extend(validator.validate_templates(sdrf_df, templates, use_ols_cache_only, skip_ontology=skip_ontology))
+    # A finding several templates share (a missing declaration, the same duplicate rows) is printed once
+    errors = list({(e.error_code, e.message, e.error_type, e.row, e.column, e.value): e for e in errors}.values())
     if errors:
         for error in errors:
             if error.error_type == logging.ERROR:

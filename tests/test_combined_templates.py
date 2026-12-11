@@ -5,7 +5,9 @@ import io
 import logging
 
 import pytest
+from click.testing import CliRunner
 
+from sdrf_pipelines.parse_sdrf import cli
 from sdrf_pipelines.sdrf.schemas import SchemaRegistry, SchemaValidator
 from sdrf_pipelines.sdrf.sdrf import read_sdrf
 from sdrf_pipelines.utils.error_codes import ErrorCode
@@ -78,6 +80,19 @@ def test_silac_channels_sharing_source_and_assay_are_not_errors(registry: Schema
     assert all(e.error_type == logging.WARNING for e in duplicates)
 
 
+def test_simple_cli_applies_declared_templates_together(tmp_path) -> None:
+    lines = SILAC.strip("\n").split("\n")
+    declarations = ["NT=ms-proteomics;VV=v2.0.0", "NT=human;VV=v2.0.0", "NT=cell-lines;VV=v2.0.0"]
+    text = "\t".join([lines[0]] + ["comment[sdrf template]"] * 3) + "\n"
+    text += "".join("\t".join([line] + declarations) + "\n" for line in lines[1:])
+    path = tmp_path / "silac.sdrf.tsv"
+    path.write_text(text)
+    result = CliRunner().invoke(cli, ["validate-sdrf-simple", str(path), "--skip-ontology"])
+    assert "WARNING: Combination" in result.output
+    assert "ERROR: Combination" not in result.output
+    assert result.output.count("WARNING: Combination") == 1
+
+
 def test_empty_cells_in_optional_columns_warn(registry: SchemaRegistry) -> None:
     """#239: an empty tolerance passes validation but makes quantms fail; warn about it."""
     sdrf = read_sdrf(
@@ -90,3 +105,17 @@ def test_empty_cells_in_optional_columns_warn(registry: SchemaRegistry) -> None:
     empty = [e for e in errors if e.error_code == ErrorCode.EMPTY_CELLS_IN_COLUMN]
     assert [(e.column, e.error_type) for e in empty] == [("comment[precursor mass tolerance]", logging.WARNING)]
     assert "1 empty cell" in empty[0].message
+
+
+def test_empty_cells_are_counted_across_repeated_headers(registry: SchemaRegistry) -> None:
+    sdrf = read_sdrf(
+        io.StringIO(
+            "source name\tcharacteristics[organism]\tassay name\t"
+            "comment[precursor mass tolerance]\tcomment[precursor mass tolerance]\n"
+            "s1\thomo sapiens\trun1\t\t10 ppm\ns2\thomo sapiens\trun2\t10 ppm\t\n"
+        )
+    )
+    errors = SchemaValidator(registry).validate(sdrf, "ms-proteomics", skip_ontology=True)
+    empty = [e for e in errors if e.error_code == ErrorCode.EMPTY_CELLS_IN_COLUMN]
+    assert len(empty) == 1
+    assert "has 2 empty cell" in empty[0].message
