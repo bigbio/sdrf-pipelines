@@ -4,6 +4,7 @@
 
 # Generated version file
 src/sdrf_pipelines/_version.py
+src/sdrf_pipelines/_build_info.py
 
 ## Typical Python package ignorance
 

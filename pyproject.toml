@@ -61,6 +61,9 @@ source = "vcs"
 [tool.hatch.version.raw-options]
 local_scheme = "no-local-version"
 
+# Records the git commit in src/sdrf_pipelines/_build_info.py (see hatch_build.py)
+[tool.hatch.build.hooks.custom]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/sdrf_pipelines"]
 

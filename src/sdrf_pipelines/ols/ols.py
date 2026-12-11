@@ -14,6 +14,7 @@ TODO: handle requests.exceptions.ConnectionError when traffic is too high and AP
 import logging
 import os.path
 import re
+import shutil
 import urllib.parse
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -205,34 +206,27 @@ ONTOLOGY_REGISTRY = {
 
 # Pooch configuration for downloading ontology files from GitHub
 if OLS_AVAILABLE:
-    # Determine version string for URL
-    # Parse version to extract branch information
-    # Formats from setuptools-scm with custom local scheme:
-    #   - "1.0.0" (release tag) -> v1.0.0
-    #   - "1.0.0.dev5+g1a2b3c" (main dev) -> main
-    #   - "1.0.0.dev5+feature_branch.g1a2b3c" (PR branch) -> feature/branch
 
-    import re
+    def _build_commit() -> str:
+        """The git commit this package was built from (written by hatch_build.py), or '' if unknown."""
+        try:
+            from sdrf_pipelines._build_info import COMMIT_ID  # type: ignore[import-not-found,unused-ignore]
+        except ImportError:
+            return ""
+        return str(COMMIT_ID or "")
 
-    def _parse_version_to_branch(version: str) -> str:
-        """Parse version string to determine git ref (tag or branch)"""
-        # Extract branch name from local version identifier
-        # Format: +<branch>.<node> or +<node>
-        local_match = re.search(r"\+([a-zA-Z0-9_]+)(?:\.[a-zA-Z0-9]+)?", version)
-        if local_match:
-            branch_part = local_match.group(1)
-            # If it looks like a commit hash (starts with 'g'), it's main
-            if branch_part.startswith("g"):
-                return "main"
-            # Otherwise it's a branch name - restore slashes
-            return branch_part.replace("_", "/")
+    def _parse_version_to_branch(version: str, commit: str | None = None) -> str:
+        """Git ref to download the ontology cache from.
 
-        # Development version without local part -> main branch
-        if "dev" in version or version == "dev":
-            return "main"
-
-        # Release version -> tag
-        return version if version.startswith("v") else f"v{version}"
+        A release (e.g. "2.0.0") uses its tag. Any other build uses the commit it was built from, so that
+        it fetches the parquet files of its own source tree (#371). Without a known commit, "main".
+        """
+        if re.fullmatch(r"v?\d+(\.\d+)*", version):
+            return version if version.startswith("v") else f"v{version}"
+        commit = _build_commit() if commit is None else commit
+        if re.fullmatch(r"[0-9a-f]{7,40}", commit or ""):
+            return str(commit)
+        return "main"
 
     _version = _parse_version_to_branch(__version__)
 
@@ -292,6 +286,28 @@ class OlsTerm:
 
     def __str__(self) -> str:
         return f"{self._term} -- {self._ontology} -- {self._iri}"
+
+
+def _local_ontology_dir() -> Path:
+    """data/ontologies of a source checkout (absent in an installed package)."""
+    return Path(__file__).parent.parent.parent.parent / "data" / "ontologies"
+
+
+def _copy_local_ontology_file(downloader: Any, filename: str) -> None:
+    """Put the source tree's copy of ``filename`` in the cache when its hash is the registered one.
+
+    A source checkout or CI run then needs no download, whatever the git ref (#371). A file that is not
+    the registered version (e.g. an un-fetched Git LFS pointer) is left alone, and pooch downloads it.
+    """
+    target = Path(downloader.path) / filename
+    local = _local_ontology_dir() / filename
+    if target.exists() or not local.is_file():
+        return
+    if pooch.file_hash(str(local), alg="sha256") != ONTOLOGY_REGISTRY[filename].split(":", 1)[1]:
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(local, target)
+    logger.info("Using %s from the source tree", local)
 
 
 def download_ontology_cache(
@@ -354,6 +370,7 @@ def download_ontology_cache(
                 cached_path = downloader.path / filename
                 if cached_path.exists():
                     cached_path.unlink()
+            _copy_local_ontology_file(downloader, filename)
             file_path = downloader.fetch(filename, progressbar=False)
             downloaded_files.append(file_path)
             logger.info(f"Successfully cached: {file_path}")
@@ -397,7 +414,7 @@ def get_cache_parquet_files() -> dict[str, str] | None:
 
     # 2. Try local development directory
     if not parquet_files:
-        local_dev_dir = Path(__file__).parent.parent.parent.parent / "data" / "ontologies"
+        local_dev_dir = _local_ontology_dir()
         if local_dev_dir.exists():
             parquet_files = [str(f) for f in local_dev_dir.glob("*.parquet")]
             if parquet_files:
