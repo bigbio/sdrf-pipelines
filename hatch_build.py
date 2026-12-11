@@ -1,9 +1,7 @@
-"""Hatch build hook: record the git commit a build is made from.
-
-The ontology cache is downloaded from GitHub at a git ref (see ``sdrf_pipelines.ols.ols``). A release uses its
-tag; any other build uses the commit written here, so it fetches the files of its own source tree instead of
-whatever ``main`` holds later (#371).
-"""
+"""Hatch build hook: record the git commit a build is made from."""
+# The ontology cache is downloaded from GitHub at a git ref (see ``sdrf_pipelines.ols.ols``). A release uses its
+# tag; any other build uses the commit written here, so it fetches the files of its own source tree instead of
+# whatever ``main`` holds later (#371).
 
 import os
 import subprocess  # nosec B404 - runs git with fixed arguments

@@ -216,11 +216,9 @@ if OLS_AVAILABLE:
         return str(COMMIT_ID or "")
 
     def _parse_version_to_branch(version: str, commit: str | None = None) -> str:
-        """Git ref to download the ontology cache from.
-
-        A release (e.g. "2.0.0") uses its tag. Any other build uses the commit it was built from, so that
-        it fetches the parquet files of its own source tree (#371). Without a known commit, "main".
-        """
+        """Git ref to download the ontology cache from."""
+        # A release (e.g. "2.0.0") uses its tag. Any other build uses the commit it was built from, so that
+        # it fetches the parquet files of its own source tree (#371). Without a known commit, "main".
         if re.fullmatch(r"v?\d+(\.\d+)*", version):
             return version if version.startswith("v") else f"v{version}"
         commit = _build_commit() if commit is None else commit
@@ -294,11 +292,9 @@ def _local_ontology_dir() -> Path:
 
 
 def _copy_local_ontology_file(downloader: Any, filename: str) -> None:
-    """Put the source tree's copy of ``filename`` in the cache when its hash is the registered one.
-
-    A source checkout or CI run then needs no download, whatever the git ref (#371). A file that is not
-    the registered version (e.g. an un-fetched Git LFS pointer) is left alone, and pooch downloads it.
-    """
+    """Put the source tree's copy of ``filename`` in the cache when its hash is the registered one."""
+    # A source checkout or CI run then needs no download, whatever the git ref (#371). A file that is not
+    # the registered version (e.g. an un-fetched Git LFS pointer) is left alone, and pooch downloads it.
     target = Path(downloader.path) / filename
     local = _local_ontology_dir() / filename
     if target.exists() or not local.is_file():
