@@ -42,6 +42,10 @@ That's it! Your SDRF file will be validated against the default mass spectrometr
 
 The basic installation validates column structure, formatting, and uniqueness. Add `[ontology]` to also validate that terms exist in their respective ontologies.
 
+### Versioning
+
+The major version of sdrf-pipelines follows the major version of the [SDRF-Proteomics specification](https://github.com/bigbio/proteomics-sample-metadata) it implements: sdrf-pipelines 2.x validates and converts SDRF-Proteomics 2.x files. Minor and patch versions are released independently of the specification.
+
 ## Usage
 
 For detailed command documentation, see **[COMMANDS.md](COMMANDS.md)** or use the built-in help:

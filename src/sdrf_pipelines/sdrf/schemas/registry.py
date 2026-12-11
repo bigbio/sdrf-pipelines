@@ -14,8 +14,38 @@ from sdrf_pipelines.sdrf.schemas.models import (
     ColumnDefinition,
     MergeStrategy,
     SchemaDefinition,
+    ValidatorConfig,
 )
 from sdrf_pipelines.sdrf.schemas.utils import merge_column_defs
+
+_YAML_INT = "tag:yaml.org,2002:int"
+_YAML_FLOAT = "tag:yaml.org,2002:float"
+
+
+class TemplateLoader(yaml.SafeLoader):  # pylint: disable=too-many-ancestors
+    """Safe YAML loader that reads plain numbers the YAML 1.2 way."""
+
+    # PyYAML follows YAML 1.1, where ``50:1`` is a base-60 integer (3001) and ``1_000`` is 1000. Template
+    # values such as cross-linker ratios must stay strings, so only decimal, octal (0o) and hex (0x)
+    # integers and plain decimal floats are resolved as numbers. Zero-padded integers such as ``09`` or
+    # ``010`` stay strings: YAML 1.1 would read them as octal, or fail on ``09``.
+
+
+TemplateLoader.yaml_implicit_resolvers = {
+    first: [(tag, regexp) for tag, regexp in resolvers if tag not in (_YAML_INT, _YAML_FLOAT)]
+    for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+TemplateLoader.add_implicit_resolver(
+    _YAML_INT, re.compile(r"^(?:[-+]?(?:0|[1-9][0-9]*)|0o[0-7]+|0x[0-9a-fA-F]+)$"), list("-+0123456789")
+)
+TemplateLoader.add_implicit_resolver(
+    _YAML_FLOAT,
+    re.compile(
+        r"^(?:[-+]?(?:\.[0-9]+|[0-9]+\.[0-9]*)(?:[eE][-+]?[0-9]+)?|[-+]?[0-9]+[eE][-+]?[0-9]+"
+        r"|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$"
+    ),
+    list("-+0123456789."),
+)
 
 
 def parse_extends(extends_value: str | None) -> tuple[str | None, str | None]:
@@ -169,7 +199,7 @@ class SchemaRegistry:
             if schema_path.endswith(".json"):
                 data = json.load(f)
             else:
-                data = yaml.safe_load(f)
+                data = yaml.load(f, Loader=TemplateLoader)  # nosec B506 - TemplateLoader is a SafeLoader
         self._normalize_validator_params(data)
         return data
 
@@ -330,7 +360,9 @@ class SchemaRegistry:
 
     def _merge_basic_properties(self, result: dict[str, Any], child_schema: dict[str, Any]) -> None:
         """Merge basic properties from child schema."""
-        for key in ["name", "description", "version"]:
+        # The template's own metadata (excludes, layer, ...) must survive inheritance: without it,
+        # metaproteomics lost its exclusion of sample-metadata (#333).
+        for key in ["name", "description", "version", "usable_alone", "layer", "mutually_exclusive_with", "excludes"]:
             if key in child_schema:
                 result[key] = child_schema[key]
 
@@ -528,6 +560,83 @@ class SchemaRegistry:
                 columns.update(parent_columns)
 
         return columns
+
+    def template_chain(self, template_name: str) -> list[str]:
+        """The template and its ancestors, nearest first (e.g. ['human', 'sample-metadata', 'base'])."""
+        chain: list[str] = []
+        name: str | None = template_name
+        while name and name in self.raw_schema_data and name not in chain:
+            chain.append(name)
+            name, _ = parse_extends(self.raw_schema_data[name].get("extends"))
+        return chain
+
+    def _own_columns(self, template_name: str) -> set[str]:
+        raw = self.raw_schema_data.get(template_name, {})
+        return {col["name"] for col in raw.get("columns", []) or [] if isinstance(col, dict) and "name" in col}
+
+    def _own_validator_names(self, template_name: str) -> set[str]:
+        raw = self.raw_schema_data.get(template_name, {})
+        return {v["validator_name"] for v in raw.get("validators", []) or [] if isinstance(v, dict)}
+
+    def effective_schemas(self, schema_names: list[str]) -> dict[str, SchemaDefinition]:
+        """Each schema as it applies when the given schemas are used together."""
+        # - Columns that come only from a template another schema excludes (``excludes.templates``) are
+        #   dropped (#333): ms-proteomics + metaproteomics does not require sample-metadata's columns.
+        # - A schema-level validator inherited from a shared ancestor is replaced by the version a schema in
+        #   the set declares closer to itself (#354): ms-proteomics' duplicate check, which adds
+        #   comment[label], applies instead of the base check that human and cell-lines inherit.
+        #
+        # With one schema, or none of these situations, the schemas are returned unchanged.
+        schemas = {name: self.get_schema(name) for name in schema_names}
+        missing = [name for name, schema in schemas.items() if schema is None]
+        if missing:
+            raise ValueError(f"Schema '{missing[0]}' not found in registry")
+        if len(schema_names) < 2:
+            return {name: schema for name, schema in schemas.items() if schema is not None}
+
+        excluded = self._get_excluded_templates(schema_names) - set(schema_names)
+        allowed: set[str] = set()
+        for name in schema_names:
+            for ancestor in self.template_chain(name):
+                if ancestor in excluded:
+                    break
+                allowed |= self._own_columns(ancestor)
+        dropped: set[str] = set()
+        for name in excluded:
+            for ancestor in self.template_chain(name):
+                dropped |= self._own_columns(ancestor)
+        dropped -= allowed
+
+        # For each validator name, the schema that declares it nearest to itself
+        nearest: dict[str, tuple[int, ValidatorConfig]] = {}
+        for name in schema_names:
+            chain = self.template_chain(name)
+            schema = schemas[name]
+            assert schema is not None  # nosec B101 - checked above
+            for validator in schema.validators:
+                depth = next(
+                    (i for i, t in enumerate(chain) if validator.validator_name in self._own_validator_names(t)),
+                    len(chain),
+                )
+                current = nearest.get(validator.validator_name)
+                if current is None or depth < current[0]:
+                    nearest[validator.validator_name] = (depth, validator)
+
+        result: dict[str, SchemaDefinition] = {}
+        for name, schema in schemas.items():
+            assert schema is not None  # nosec B101 - checked above
+            chain = self.template_chain(name)
+            validators = []
+            for validator in schema.validators:
+                own_depth = next(
+                    (i for i, t in enumerate(chain) if validator.validator_name in self._own_validator_names(t)),
+                    len(chain),
+                )
+                depth, nearest_validator = nearest[validator.validator_name]
+                validators.append(nearest_validator if depth < own_depth else validator)
+            columns = [col for col in schema.columns if col.name not in dropped]
+            result[name] = schema.model_copy(update={"validators": validators, "columns": columns})
+        return result
 
     def compile_columns_from_schemas(
         self, schema_names: list[str], strategy: MergeStrategy = MergeStrategy.COMBINE

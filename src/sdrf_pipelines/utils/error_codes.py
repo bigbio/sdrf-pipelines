@@ -39,9 +39,14 @@ class ErrorCode(str, Enum):
     SPEC_VERSION_OUTDATED = "SPEC_VERSION_OUTDATED"
     TEMPLATE_VERSION_OUTDATED = "TEMPLATE_VERSION_OUTDATED"
     MISSING_RECOMMENDED_REPLICATE_COLUMN = "MISSING_RECOMMENDED_REPLICATE_COLUMN"
+    MISSING_VERSION_DECLARATION = "MISSING_VERSION_DECLARATION"
+    UNKNOWN_DECLARED_TEMPLATE = "UNKNOWN_DECLARED_TEMPLATE"
+    TEMPLATE_DECLARATION_MISMATCH = "TEMPLATE_DECLARATION_MISMATCH"
 
     # Format errors
     TRAILING_WHITESPACE = "TRAILING_WHITESPACE"
+    RESERVED_WORD_CASE = "RESERVED_WORD_CASE"
+    KEY_VALUE_ORDER = "KEY_VALUE_ORDER"
     TRAILING_WHITESPACE_COLUMN_NAME = "TRAILING_WHITESPACE_COLUMN_NAME"
     INVALID_FORMAT = "INVALID_FORMAT"
     PATTERN_MISMATCH = "PATTERN_MISMATCH"
@@ -52,9 +57,12 @@ class ErrorCode(str, Enum):
     ONTOLOGY_ACCESSION_MISMATCH = "ONTOLOGY_ACCESSION_MISMATCH"
     ONTOLOGY_NOT_UNDER_PARENT = "ONTOLOGY_NOT_UNDER_PARENT"
     ONTOLOGY_ENCODING_RECOMMENDATION = "ONTOLOGY_ENCODING_RECOMMENDATION"
+    ONTOLOGY_PARENT_UNVERIFIED = "ONTOLOGY_PARENT_UNVERIFIED"
+    ONTOLOGY_SYNONYM_USED = "ONTOLOGY_SYNONYM_USED"
 
     # Content errors
     EMPTY_CELL = "EMPTY_CELL"
+    EMPTY_CELLS_IN_COLUMN = "EMPTY_CELLS_IN_COLUMN"
     INVALID_VALUE = "INVALID_VALUE"
     NOT_APPLICABLE_NOT_ALLOWED = "NOT_APPLICABLE_NOT_ALLOWED"
     NOT_AVAILABLE_NOT_ALLOWED = "NOT_AVAILABLE_NOT_ALLOWED"
@@ -93,8 +101,13 @@ _ERROR_CATEGORY_MAP = {
     ErrorCode.SPEC_VERSION_OUTDATED: ErrorCategory.STRUCTURE,
     ErrorCode.TEMPLATE_VERSION_OUTDATED: ErrorCategory.STRUCTURE,
     ErrorCode.MISSING_RECOMMENDED_REPLICATE_COLUMN: ErrorCategory.STRUCTURE,
+    ErrorCode.MISSING_VERSION_DECLARATION: ErrorCategory.STRUCTURE,
+    ErrorCode.UNKNOWN_DECLARED_TEMPLATE: ErrorCategory.STRUCTURE,
+    ErrorCode.TEMPLATE_DECLARATION_MISMATCH: ErrorCategory.STRUCTURE,
     # Format
     ErrorCode.TRAILING_WHITESPACE: ErrorCategory.FORMAT,
+    ErrorCode.RESERVED_WORD_CASE: ErrorCategory.FORMAT,
+    ErrorCode.KEY_VALUE_ORDER: ErrorCategory.FORMAT,
     ErrorCode.TRAILING_WHITESPACE_COLUMN_NAME: ErrorCategory.FORMAT,
     ErrorCode.INVALID_FORMAT: ErrorCategory.FORMAT,
     ErrorCode.PATTERN_MISMATCH: ErrorCategory.FORMAT,
@@ -104,8 +117,11 @@ _ERROR_CATEGORY_MAP = {
     ErrorCode.ONTOLOGY_ACCESSION_MISMATCH: ErrorCategory.ONTOLOGY,
     ErrorCode.ONTOLOGY_NOT_UNDER_PARENT: ErrorCategory.ONTOLOGY,
     ErrorCode.ONTOLOGY_ENCODING_RECOMMENDATION: ErrorCategory.ONTOLOGY,
+    ErrorCode.ONTOLOGY_PARENT_UNVERIFIED: ErrorCategory.ONTOLOGY,
+    ErrorCode.ONTOLOGY_SYNONYM_USED: ErrorCategory.ONTOLOGY,
     # Content
     ErrorCode.EMPTY_CELL: ErrorCategory.CONTENT,
+    ErrorCode.EMPTY_CELLS_IN_COLUMN: ErrorCategory.CONTENT,
     ErrorCode.INVALID_VALUE: ErrorCategory.CONTENT,
     ErrorCode.NOT_APPLICABLE_NOT_ALLOWED: ErrorCategory.CONTENT,
     ErrorCode.NOT_AVAILABLE_NOT_ALLOWED: ErrorCategory.CONTENT,
@@ -141,6 +157,16 @@ ERROR_MESSAGE_TEMPLATES: dict[ErrorCode, str] = {
         "https://github.com/bigbio/proteomics-sample-metadata/blob/master/sdrf-proteomics/README.adoc"
         "#sample-technical-biological-replicates"
     ),
+    ErrorCode.MISSING_VERSION_DECLARATION: (
+        "Column '{column}' is missing: the validator assumes the latest specification and template versions. "
+        "Declare the versions the file follows so that it validates the same way later"
+    ),
+    ErrorCode.UNKNOWN_DECLARED_TEMPLATE: (
+        "Template '{template}' declared in comment[sdrf template] is not one of the available templates"
+    ),
+    ErrorCode.TEMPLATE_DECLARATION_MISMATCH: (
+        "The file declares the templates {declared} in comment[sdrf template], but it is validated against {used}"
+    ),
     ErrorCode.COLUMN_ORDER_INVALID: "Column '{column}' is in the wrong position",
     ErrorCode.INSUFFICIENT_COLUMNS: "SDRF has {actual} columns but requires at least {required}",
     ErrorCode.CHARACTERISTICS_AFTER_ASSAY: (
@@ -155,6 +181,10 @@ ERROR_MESSAGE_TEMPLATES: dict[ErrorCode, str] = {
     ),
     # Format
     ErrorCode.TRAILING_WHITESPACE: "Trailing whitespace detected",
+    ErrorCode.RESERVED_WORD_CASE: ("Reserved word '{value}' in column '{column}' must be lowercase: use '{expected}'"),
+    ErrorCode.KEY_VALUE_ORDER: (
+        "Value '{value}' in column '{column}': keys must start with NT, followed by AC, then any other keys"
+    ),
     ErrorCode.TRAILING_WHITESPACE_COLUMN_NAME: "Trailing whitespace detected in column name",
     ErrorCode.INVALID_FORMAT: "Invalid format for value '{value}'",
     ErrorCode.PATTERN_MISMATCH: "Value '{value}' does not match required pattern",
@@ -168,8 +198,18 @@ ERROR_MESSAGE_TEMPLATES: dict[ErrorCode, str] = {
         "Accession '{accession}' in column '{column}' is not under parent term '{parent}'"
     ),
     ErrorCode.ONTOLOGY_ENCODING_RECOMMENDATION: ("Value '{value}' in column '{column}': {detail}"),
+    ErrorCode.ONTOLOGY_PARENT_UNVERIFIED: (
+        "Accession '{accession}' in column '{column}': could not check that it is under parent term '{parent}' "
+        "without a live ontology lookup"
+    ),
+    ErrorCode.ONTOLOGY_SYNONYM_USED: (
+        "Term '{value}' in column '{column}' is an exact synonym of '{label}' ({accession}); use the label"
+    ),
     # Content
     ErrorCode.EMPTY_CELL: "Empty value found Row: {row}, Column: {column}, Source: {source_name}",
+    ErrorCode.EMPTY_CELLS_IN_COLUMN: (
+        "Column '{column}' has {count} empty cell(s): write 'not available' or 'not applicable' instead"
+    ),
     ErrorCode.INVALID_VALUE: "Invalid value '{value}' - must be one of the allowed values",
     ErrorCode.NOT_APPLICABLE_NOT_ALLOWED: (
         "Column '{column}' contains 'not applicable' values but requires actual values"

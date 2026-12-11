@@ -279,7 +279,8 @@ class SDRFDataFrame(BaseModel):
         Validate the SDRF DataFrame against a schema template.
 
         Args:
-            template: Name of the schema template to validate against (e.g., 'ms-proteomics', 'human')
+            template: Name of the schema template to validate against (e.g., 'ms-proteomics', 'human').
+                If None, the templates declared in comment[sdrf template] are used, or 'ms-proteomics'.
             **kwargs: Additional validation parameters (use_ols_cache_only, skip_ontology, etc.)
 
         Returns:
@@ -289,12 +290,18 @@ class SDRFDataFrame(BaseModel):
             ImportError: If schemas module cannot be imported
         """
         # Lazy import to avoid circular dependency
-        from sdrf_pipelines.sdrf.schemas import SchemaRegistry, SchemaValidator
+        from sdrf_pipelines.sdrf.schemas import SchemaRegistry, SchemaValidator, resolve_templates
 
         registry = SchemaRegistry()
         validator = SchemaValidator(registry)
-        schema_name = template or "ms-proteomics"
-        return validator.validate(self, schema_name, **kwargs)
+        templates, errors = resolve_templates(self, registry, [template] if template else None)
+        errors.extend(validator.validate_templates(self, templates, **kwargs))
+        # Findings shared by several templates (a missing declaration, a cell convention) are reported once
+        unique: dict[tuple[Any, ...], "LogicError"] = {}
+        for error in errors:
+            key = (error.error_code, error.message, error.error_type, error.row, error.column, error.value)
+            unique.setdefault(key, error)
+        return list(unique.values())
 
 
 def read_sdrf(sdrf_file: str | Path | io.StringIO) -> SDRFDataFrame:

@@ -38,13 +38,12 @@ Commands:
 
 Command to validate the SDRF file. The validation is based on the template
 provided by the user. User can select one or more templates to be used for
-validation. When several ``--template`` values are provided, the SDRF is
-validated against the union of all of them, so every template's required
-columns and value patterns are enforced in a single run. If no template is
-provided, the default template will be used. Additionally, the mass
-spectrometry fields and factor values can be validated separately. However,
-if the mass spectrometry validation or factor value validation is skipped,
-the user will be warned about it.
+validation. When several ``--template`` values are provided, each template's
+rules are applied as they stand in the combination: columns that come only
+from a template another one excludes are not required, and a check a
+template overrides is not reapplied in its inherited form. If no template is
+provided, the templates declared in the file's comment[sdrf template]
+columns are used, or ms-proteomics when the file declares none.
 @param sdrf_file: SDRF file to be validated @param templates: one or more
 templates to be used for validation @param use_ols_cache_only: flag to use
 the OLS cache for validation of the terms and not OLS internet service
@@ -60,7 +59,7 @@ parse_sdrf validate-sdrf [OPTIONS]
 | Option | Description |
 |--------|-------------|
 | `-s, --sdrf_file TEXT` | SDRF file to be validated |
-| `-t, --template TEXT` | Template(s) to validate the SDRF against (default: ms-proteomics). May be given multiple times; the SDRF is then validated against the union of all templates and every template's required columns and value patterns are enforced. |
+| `-t, --template TEXT` | Template(s) to validate the SDRF against. May be given multiple times; each template's rules are then applied as they stand in the combination: columns that come only from a template another one excludes are not required, and a check a template overrides is not reapplied in its inherited form. Default: the templates the file declares in comment[sdrf template], or ms-proteomics when it declares none. |
 | `--use_ols_cache_only` | Use ols cache for validation of the terms and not OLS internet service |
 | `--skip-ontology` | Skip ontology term validation (useful when ontology dependencies are not installed) |
 | `--strict-ontology` | Report terms that are not found in the column's ontologies as errors instead of warnings, including with --use_ols_cache_only (a term newer than the bundled snapshot then fails too) |

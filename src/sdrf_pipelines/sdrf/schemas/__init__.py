@@ -16,7 +16,7 @@ from sdrf_pipelines.sdrf.schemas.utils import (
     merge_column_defs,
     schema_to_tsv,
 )
-from sdrf_pipelines.sdrf.schemas.validator import SchemaValidator
+from sdrf_pipelines.sdrf.schemas.validator import SchemaValidator, resolve_templates
 
 __all__ = [
     # Models
@@ -30,6 +30,7 @@ __all__ = [
     "TemplatesNotFoundError",
     # Validator
     "SchemaValidator",
+    "resolve_templates",
     # Utils
     "load_and_validate_sdrf",
     "merge_column_defs",
