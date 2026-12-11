@@ -131,3 +131,15 @@ def test_itraq_label_inference(plex_name: str) -> None:
 def test_extended_tmt_label_inference() -> None:
     assert infer_tmtplex({"TMT127D"}) == "tmt32plex"
     assert infer_tmtplex({"TMT135CD"}) == "tmt35plex"
+
+
+def test_non_unimod_modification_is_skipped_with_a_warning() -> None:
+    """#258: a modification that is not in Unimod no longer stops the conversion."""
+    from sdrf_pipelines.converters.openms.modifications import ModificationConverter
+
+    converter = ModificationConverter()
+    mods = converter.openms_ify_mods(
+        ["NT=Oxidation;AC=UNIMOD:35;TA=M;MT=Variable", "NT=MyCustomMod;AC=XLMOD:99999;TA=K;MT=Variable"]
+    )
+    assert mods == "Oxidation (M)"
+    assert any("MyCustomMod" in message for message in converter.warnings)

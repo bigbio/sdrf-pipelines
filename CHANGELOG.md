@@ -20,6 +20,7 @@ From this release, the major version of sdrf-pipelines follows the major version
 - Column order validator: a column's type is read from the start of its name, so `comment[characteristics source]` and `factor value[comment]` are no longer reported as misplaced (#365).
 - DIA-NN converter: no longer crashes with a `TypeError` when a DIA scan window is annotated together with only one MS1 bound (#382).
 - MSstats converter: the "every run is written as technical replicate 1" warning is printed only when that value is written, i.e. with `maxqtomsstats` (#382).
+- OpenMS converter: a modification that is not in Unimod is left out of the OpenMS parameters with a warning, as the MaxQuant converter does, instead of stopping the conversion with "only UNIMOD modifications supported" (#258).
 
 ### Chores
 - CI: the `sdrf-templates` sync workflow opens its PR against `dev`.

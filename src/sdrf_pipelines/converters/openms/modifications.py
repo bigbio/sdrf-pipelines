@@ -12,17 +12,17 @@ class ModificationConverter:
         self._unimod_database = UnimodDatabase()
         self.warnings: dict[str, int] = {}
 
-    def _extract_modification_name(self, mod_string: str) -> str:
+    def _extract_modification_name(self, mod_string: str) -> str | None:
         """Extract modification name from SDRF modification string.
 
         Args:
             mod_string: SDRF modification string with NT= and AC= fields
 
         Returns:
-            Modification name from Unimod
+            Modification name from Unimod, or None (with a warning) if it is not in Unimod
 
         Raises:
-            ValueError: If modification string is invalid or not found in Unimod
+            ValueError: If the modification string has no NT= name
         """
         name_match = re.search("NT=(.+?)(;|$)", mod_string)
         if name_match:
@@ -40,9 +40,11 @@ class ModificationConverter:
             ptm = self._unimod_database.get_by_name(name)
 
         if ptm is None:
-            raise ValueError("only UNIMOD modifications supported. " + mod_string)
-        else:
-            return ptm.get_name()
+            # OpenMS can only search Unimod modifications; skip this one instead of failing the conversion (#258)
+            warning_message = f"Modification not found in Unimod; it is left out of the OpenMS parameters: {mod_string}"
+            self.warnings[warning_message] = self.warnings.get(warning_message, 0) + 1
+            return None
+        return ptm.get_name()
 
     def _extract_position_preference(self, mod_string: str) -> str:
         """Extract position preference from modification string.
@@ -130,6 +132,8 @@ class ModificationConverter:
 
         for m in sdrf_mods:
             name = self._extract_modification_name(m)
+            if name is None:
+                continue
             pp = self._extract_position_preference(m)
             ta = self._extract_target_amino_acid(m, pp)
 
