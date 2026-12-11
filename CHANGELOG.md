@@ -9,6 +9,11 @@ From this release, the major version of sdrf-pipelines follows the major version
 - New warning `MISSING_RECOMMENDED_REPLICATE_COLUMN`, one per absent replicate column where the template marks it `recommended` (#378).
 - New warnings `SPEC_VERSION_OUTDATED` (`comment[sdrf version]` below v2.0.0) and `TEMPLATE_VERSION_OUTDATED` (`base`, `sample-metadata` or `ms-proteomics` declared below v2.0.0). Files that declare older versions are still validated against the current templates and stay valid (#378).
 - The legacy template header `#template=ms-proteomics;version=v1.1.0` is parsed into a template name and version, so `TEMPLATE_VERSION_OUTDATED` also fires for it (#382).
+- `validate-sdrf`, `validate-sdrf-simple` and `SDRFDataFrame.validate_sdrf()` without a template validate against the templates the file declares in `comment[sdrf template]`; `ms-proteomics` is used only when the file declares none. Templates given with `-t` still win, with a `TEMPLATE_DECLARATION_MISMATCH` warning when they differ from the declared ones, and `UNKNOWN_DECLARED_TEMPLATE` warns for a declared template that does not exist. Declared versions are not used to choose older template files: the latest templates apply, and `TEMPLATE_VERSION_OUTDATED` reports an older declaration (#384).
+- New warning `MISSING_VERSION_DECLARATION` when a file has no `comment[sdrf version]` or no `comment[sdrf template]` (#384).
+- New error `RESERVED_WORD_CASE`: reserved words (`not available`, `not applicable`, `anonymized`, `pooled`) must be lowercase (#384).
+- New warning `KEY_VALUE_ORDER`: key=value cells must list `NT` first, then `AC`, then any other keys. It is a warning, not an error, because about 13% of the files in sdrf-annotated-datasets write `AC=` first (#384).
+- Ontology terms: a value that is an exact synonym of a term (e.g. `DDA` for `Data-dependent acquisition`) is accepted, with an `ONTOLOGY_SYNONYM_USED` warning to use the label. A related or broad synonym (e.g. `cervix` for `uterine cervix`) is still not found, and the message names the term it may mean (#384).
 
 ### New features
 - `validate-sdrf --strict-ontology` (and `SchemaValidator.validate(..., strict_ontology=True)`): report every term that is not found in the column's ontologies as an error, also where the template sets a warning level or where `--use_ols_cache_only` would downgrade a miss to a warning. Off by default. Checks that could not be done without a live lookup stay warnings, and when there are only warnings the final summary says how many ontology checks could not be verified (#374).
@@ -20,8 +25,9 @@ From this release, the major version of sdrf-pipelines follows the major version
 - Column order validator: a column's type is read from the start of its name, so `comment[characteristics source]` and `factor value[comment]` are no longer reported as misplaced (#365).
 - DIA-NN converter: no longer crashes with a `TypeError` when a DIA scan window is annotated together with only one MS1 bound (#382).
 - MSstats converter: the "every run is written as technical replicate 1" warning is printed only when that value is written, i.e. with `maxqtomsstats` (#382).
+- With `--use_ols_cache_only`, a parent-term check that cannot be done offline is reported as `ONTOLOGY_PARENT_UNVERIFIED` ("could not check ... without a live ontology lookup") instead of claiming that the accession is not under the parent, e.g. for `PRIDE:0000627` under `PRIDE:0000659` (#384).
+- Templates are read without YAML 1.1 base-60 numbers, so a value such as `50:1` stays a string instead of becoming `3001`. A test checks that every example of a `pattern` column matches its pattern (#384).
 - OpenMS converter: a modification that is not in Unimod is left out of the OpenMS parameters with a warning, as the MaxQuant converter does, instead of stopping the conversion with "only UNIMOD modifications supported" (#258).
-
 - Ontology cache: a build that is not a release downloads the parquet files from the commit it was built from, not from `main`, so a later change on `main` no longer breaks its hash check. The commit is recorded at build time in `sdrf_pipelines/_build_info.py` by a hatch build hook. A source checkout copies the files in its `data/ontologies` into the cache when they have the registered hash, without downloading (#371).
 
 ### Chores

@@ -27,7 +27,7 @@ from sdrf_pipelines.ols.ols import (
     OlsClient,
     download_ontology_cache,
 )
-from sdrf_pipelines.sdrf.schemas import SchemaRegistry, SchemaValidator
+from sdrf_pipelines.sdrf.schemas import SchemaRegistry, SchemaValidator, resolve_templates
 from sdrf_pipelines.sdrf.sdrf import read_sdrf
 from sdrf_pipelines.sdrf.update_validation import validate_sdrf_update
 from sdrf_pipelines.utils.exceptions import AppConfigException, LogicError
@@ -187,9 +187,10 @@ def maxquant_from_sdrf(
     "-t",
     "templates",
     help=(
-        "Template(s) to validate the SDRF against (default: ms-proteomics). "
-        "May be given multiple times; the SDRF is then validated against the union of all "
-        "templates and every template's required columns and value patterns are enforced."
+        "Template(s) to validate the SDRF against. May be given multiple times; the SDRF is then validated "
+        "against the union of all templates and every template's required columns and value patterns are "
+        "enforced. Default: the templates the file declares in comment[sdrf template], or ms-proteomics when "
+        "it declares none."
     ),
     default=(),
     multiple=True,
@@ -252,9 +253,8 @@ def validate_sdrf(
     Command to validate the SDRF file. The validation is based on the template provided by the user.
     User can select one or more templates to be used for validation. When several ``--template`` values are
     provided, the SDRF is validated against the union of all of them, so every template's required columns and
-    value patterns are enforced in a single run. If no template is provided, the default template will
-    be used. Additionally, the mass spectrometry fields and factor values can be validated separately. However, if
-    the mass spectrometry validation or factor value validation is skipped, the user will be warned about it.
+    value patterns are enforced in a single run. If no template is provided, the templates declared in the
+    file's comment[sdrf template] columns are used, or ms-proteomics when the file declares none.
 
     @param sdrf_file: SDRF file to be validated
     @param templates: one or more templates to be used for validation
@@ -278,16 +278,14 @@ def validate_sdrf(
         logging.error(msg)
         raise AppConfigException(msg)
 
-    if not templates:
-        templates = ("ms-proteomics",)
-    # Normalize to a unique, deterministic order so repeating or reordering
-    # --template flags neither re-validates the same schema nor changes the
-    # order-independent proof hash (#317 review).
-    templates = tuple(sorted(set(templates)))
-
     registry = SchemaRegistry()
     validator = SchemaValidator(registry)
     sdrf_df = read_sdrf(sdrf_file)
+    resolved, template_warnings = resolve_templates(sdrf_df, registry, templates)
+    # Normalize to a unique, deterministic order so repeating or reordering
+    # --template flags neither re-validates the same schema nor changes the
+    # order-independent proof hash (#317 review).
+    templates = tuple(sorted(set(resolved)))
     validation_proof = ValidationProof(registry)
     template_content = ""
     if generate_proof:
@@ -309,7 +307,7 @@ def validate_sdrf(
     # Validate against every requested template and aggregate the errors so that all
     # declared templates' rules are enforced (see issue #312). Duplicate errors shared
     # across templates are removed later via the error DataFrame de-duplication.
-    errors: list[LogicError] = []
+    errors: list[LogicError] = list(template_warnings)
     for template in templates:
         errors.extend(
             validator.validate(
@@ -584,7 +582,12 @@ cli.add_command(build_index_ontology)
 
 @click.command("validate-sdrf-simple", short_help="Simple command to validate the sdrf file.")
 @click.argument("sdrf_file", type=click.Path(exists=True))
-@click.option("--template", "-t", default="ms-proteomics", help="The template to validate against.")
+@click.option(
+    "--template",
+    "-t",
+    default=None,
+    help="The template to validate against (default: the templates the file declares, or ms-proteomics).",
+)
 @click.option(
     "--use_ols_cache_only", is_flag=True, help="Use only the OLS cache for validation. This option is deprecated."
 )
@@ -593,7 +596,7 @@ cli.add_command(build_index_ontology)
     is_flag=True,
     help="Skip ontology term validation (useful when ontology dependencies are not installed)",
 )
-def validate_sdrf_simple(sdrf_file: str, template: str, use_ols_cache_only: bool, skip_ontology: bool):
+def validate_sdrf_simple(sdrf_file: str, template: Optional[str], use_ols_cache_only: bool, skip_ontology: bool):
     """
     Simple command to validate an SDRF file.
 
@@ -614,7 +617,9 @@ def validate_sdrf_simple(sdrf_file: str, template: str, use_ols_cache_only: bool
     validator = SchemaValidator(registry)
     sdrf_df = read_sdrf(sdrf_file)
 
-    errors = validator.validate(sdrf_df, template, use_ols_cache_only, skip_ontology=skip_ontology)
+    templates, errors = resolve_templates(sdrf_df, registry, [template] if template else None)
+    for name in templates:
+        errors.extend(validator.validate(sdrf_df, name, use_ols_cache_only, skip_ontology=skip_ontology))
     if errors:
         for error in errors:
             if error.error_type == logging.ERROR:
