@@ -359,11 +359,9 @@ class SchemaRegistry:
             logging.info("Loaded template '%s' version '%s' (version-pinned)", template_name, version)
 
     def _merge_basic_properties(self, result: dict[str, Any], child_schema: dict[str, Any]) -> None:
-        """Merge basic properties from child schema.
-
-        The template's own metadata (excludes, layer, ...) must survive inheritance: without it,
-        metaproteomics lost its exclusion of sample-metadata (#333).
-        """
+        """Merge basic properties from child schema."""
+        # The template's own metadata (excludes, layer, ...) must survive inheritance: without it,
+        # metaproteomics lost its exclusion of sample-metadata (#333).
         for key in ["name", "description", "version", "usable_alone", "layer", "mutually_exclusive_with", "excludes"]:
             if key in child_schema:
                 result[key] = child_schema[key]
@@ -581,16 +579,14 @@ class SchemaRegistry:
         return {v["validator_name"] for v in raw.get("validators", []) or [] if isinstance(v, dict)}
 
     def effective_schemas(self, schema_names: list[str]) -> dict[str, SchemaDefinition]:
-        """Each schema as it applies when the given schemas are used together.
-
-        - Columns that come only from a template another schema excludes (``excludes.templates``) are
-          dropped (#333): ms-proteomics + metaproteomics does not require sample-metadata's columns.
-        - A schema-level validator inherited from a shared ancestor is replaced by the version a schema in
-          the set declares closer to itself (#354): ms-proteomics' duplicate check, which adds
-          comment[label], applies instead of the base check that human and cell-lines inherit.
-
-        With one schema, or none of these situations, the schemas are returned unchanged.
-        """
+        """Each schema as it applies when the given schemas are used together."""
+        # - Columns that come only from a template another schema excludes (``excludes.templates``) are
+        #   dropped (#333): ms-proteomics + metaproteomics does not require sample-metadata's columns.
+        # - A schema-level validator inherited from a shared ancestor is replaced by the version a schema in
+        #   the set declares closer to itself (#354): ms-proteomics' duplicate check, which adds
+        #   comment[label], applies instead of the base check that human and cell-lines inherit.
+        #
+        # With one schema, or none of these situations, the schemas are returned unchanged.
         schemas = {name: self.get_schema(name) for name in schema_names}
         missing = [name for name, schema in schemas.items() if schema is None]
         if missing:

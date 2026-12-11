@@ -1797,11 +1797,9 @@ class EmptyCellValidator(SDRFValidator):
         return errors
 
     def _empty_optional_cells(self, df: pd.DataFrame | SDRFDataFrame) -> list[LogicError]:
-        """One warning per column that is not required but has empty cells (#239).
-
-        An unknown value is written 'not available' (or 'not applicable'); tools such as quantms fail on an
-        empty cell, for example in comment[precursor mass tolerance].
-        """
+        """One warning per column that is not required but has empty cells (#239)."""
+        # An unknown value is written 'not available' (or 'not applicable'); tools such as quantms fail on an
+        # empty cell, for example in comment[precursor mass tolerance].
         frame = df.df if isinstance(df, SDRFDataFrame) else df
         if frame is None:
             return []

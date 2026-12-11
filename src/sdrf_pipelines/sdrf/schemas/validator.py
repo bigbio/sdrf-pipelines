@@ -417,12 +417,10 @@ class SchemaValidator:
         skip_ontology: bool = False,
         strict_ontology: bool = False,
     ) -> list[LogicError]:
-        """Validate a DataFrame against several schemas used together, and return all their findings.
-
-        Each schema is applied as it stands in the combination (see SchemaRegistry.effective_schemas):
-        exclusions between templates are honoured, and a duplicate check one template relaxes is not
-        reapplied in its stricter inherited form by another.
-        """
+        """Validate a DataFrame against several schemas used together, and return all their findings."""
+        # Each schema is applied as it stands in the combination (see SchemaRegistry.effective_schemas):
+        # exclusions between templates are honoured, and a duplicate check one template relaxes is not
+        # reapplied in its stricter inherited form by another.
         errors: list[LogicError] = []
         for schema in self.registry.effective_schemas(list(schema_names)).values():
             errors.extend(self.validate_schema(df, schema, use_ols_cache_only, skip_ontology, strict_ontology))
