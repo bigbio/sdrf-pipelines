@@ -17,6 +17,34 @@ from sdrf_pipelines.sdrf.schemas.models import (
 )
 from sdrf_pipelines.sdrf.schemas.utils import merge_column_defs
 
+_YAML_INT = "tag:yaml.org,2002:int"
+_YAML_FLOAT = "tag:yaml.org,2002:float"
+
+
+class TemplateLoader(yaml.SafeLoader):  # pylint: disable=too-many-ancestors
+    """Safe YAML loader that reads plain numbers the YAML 1.2 way.
+
+    PyYAML follows YAML 1.1, where ``50:1`` is a base-60 integer (3001) and ``1_000`` is 1000. Template
+    values such as cross-linker ratios must stay strings, so only decimal, octal (0o) and hex (0x)
+    integers and plain decimal floats are resolved as numbers.
+    """
+
+
+TemplateLoader.yaml_implicit_resolvers = {
+    first: [(tag, regexp) for tag, regexp in resolvers if tag not in (_YAML_INT, _YAML_FLOAT)]
+    for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+TemplateLoader.add_implicit_resolver(
+    _YAML_INT, re.compile(r"^(?:[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$"), list("-+0123456789")
+)
+TemplateLoader.add_implicit_resolver(
+    _YAML_FLOAT,
+    re.compile(
+        r"^(?:[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$"
+    ),
+    list("-+0123456789."),
+)
+
 
 def parse_extends(extends_value: str | None) -> tuple[str | None, str | None]:
     """Parse an extends field into (template_name, version_constraint).
@@ -169,7 +197,7 @@ class SchemaRegistry:
             if schema_path.endswith(".json"):
                 data = json.load(f)
             else:
-                data = yaml.safe_load(f)
+                data = yaml.load(f, Loader=TemplateLoader)  # nosec B506 - TemplateLoader is a SafeLoader
         self._normalize_validator_params(data)
         return data
 

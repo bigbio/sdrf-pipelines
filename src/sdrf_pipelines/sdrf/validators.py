@@ -403,6 +403,25 @@ class MinimumColumns(SDRFValidator):
         return errors
 
 
+def _synonym_of(name: str, ontology_terms: list[dict[str, Any]], fields: tuple[str, ...]) -> tuple[str, str] | None:
+    """(label, accession) of the first term that lists ``name`` (lowercase) in one of the synonym ``fields``."""
+    for term in ontology_terms:
+        for field in fields:
+            if any(str(synonym).lower() == name for synonym in term.get(field) or []):
+                return str(term.get("label", "")), str(term.get("obo_id", ""))
+    return None
+
+
+def _exact_synonym_of(name: str, ontology_terms: list[dict[str, Any]]) -> tuple[str, str] | None:
+    """(label, accession) of the term ``name`` is an exact synonym of, in OLS search results."""
+    return _synonym_of(name, ontology_terms, ("exact_synonyms",))
+
+
+def _near_synonym_of(name: str, ontology_terms: list[dict[str, Any]]) -> tuple[str, str] | None:
+    """(label, accession) of the term ``name`` is a related, broad or narrow synonym of."""
+    return _synonym_of(name, ontology_terms, ("related_synonyms", "broad_synonyms", "narrow_synonyms"))
+
+
 # Only register OntologyValidator if OLS dependencies are available
 if OLS_AVAILABLE:
 
@@ -498,6 +517,10 @@ if OLS_AVAILABLE:
                     continue
 
             labels = []
+            # value -> (label, accession) of the term it is an exact synonym of
+            synonyms: dict[str, tuple[str, str]] = {}
+            # value -> (label, accession) of a term it is only a related, broad or narrow synonym of
+            near_synonyms: dict[str, tuple[str, str]] = {}
             # label (lowercased) -> set of accessions (obo_id, lowercased) whose label matches it.
             # Reuses the same OLS hits as the label check, so no extra queries are issued.
             label_accessions: dict[str, set[str]] = {}
@@ -523,7 +546,18 @@ if OLS_AVAILABLE:
 
                 if ontology_terms is not None:
                     query_labels = [o["label"].lower() for o in ontology_terms if "label" in o]
-                    if term[self.term_name] in query_labels:
+                    synonym_of = (
+                        None
+                        if term[self.term_name] in query_labels
+                        else _exact_synonym_of(term[self.term_name], ontology_terms)
+                    )
+                    if synonym_of:
+                        synonyms[term[self.term_name]] = synonym_of
+                    elif term[self.term_name] not in query_labels:
+                        near = _near_synonym_of(term[self.term_name], ontology_terms)
+                        if near:
+                            near_synonyms[term[self.term_name]] = near
+                    if term[self.term_name] in query_labels or synonym_of:
                         labels.append(term[self.term_name])
                         # Record EVERY accession this exact label resolves to (label OR synonym
                         # match — do not filter to the primary label), so a value carrying AC= can
@@ -584,10 +618,46 @@ if OLS_AVAILABLE:
                             unverified=True if unverifiable else None,
                         )
                     )
+                    try:
+                        near = near_synonyms.get(self.ontology_term_parser(str(cell_value)).get(self.term_name))
+                    except ValueError:
+                        near = None
+                    if near:
+                        errors[-1].message += (
+                            f"; it is a related, broad or narrow synonym of '{near[0]}' ({near[1]}), "
+                            "not an exact one: use that label if it is the term you mean"
+                        )
 
+            errors.extend(self._synonym_warnings(value, synonyms, column_name))
             errors.extend(self._accession_agreement_errors(value, labels, label_accessions, column_name))
             errors.extend(self._parent_accession_errors(value, labels, label_accessions, column_name))
             errors.extend(self._encoding_recommendation_warnings(value, labels, column_name))
+            return errors
+
+        def _synonym_warnings(
+            self, value: pd.Series, synonyms: dict[str, tuple[str, str]], column_name: str | None
+        ) -> list[LogicError]:
+            """Warn once per value that is accepted as an exact synonym rather than the term's label."""
+            errors: list[LogicError] = []
+            seen: set[str] = set()
+            for cell_value in value:
+                try:
+                    name = self.ontology_term_parser(str(cell_value).lower()).get(self.term_name)
+                except ValueError:
+                    continue
+                if name in synonyms and name not in seen:
+                    seen.add(name)
+                    label, accession = synonyms[name]
+                    errors.append(
+                        LogicError.from_code(
+                            ErrorCode.ONTOLOGY_SYNONYM_USED,
+                            value=str(cell_value),
+                            column=column_name,
+                            label=label,
+                            accession=accession,
+                            error_type=logging.WARNING,
+                        )
+                    )
             return errors
 
         def _accession_agreement_errors(
@@ -686,7 +756,7 @@ if OLS_AVAILABLE:
                     continue
                 errors.append(
                     LogicError.from_code(
-                        ErrorCode.ONTOLOGY_NOT_UNDER_PARENT,
+                        ErrorCode.ONTOLOGY_PARENT_UNVERIFIED if unverifiable else ErrorCode.ONTOLOGY_NOT_UNDER_PARENT,
                         accession=accession or ",".join(candidates) or "(unknown)",
                         parent=parent,
                         column=column_name,

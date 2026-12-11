@@ -183,9 +183,12 @@ def test_unrecognizable_free_text_is_error() -> None:
 
 
 def test_cache_only_downgrades_parent_check_to_warning() -> None:
+    # Offline the ancestry cannot be checked: the warning says so instead of claiming "not under parent" (#384)
     errors = _errs("NT=data-dependent acquisition;AC=MS:1003221", cache_only=True)
-    assert ErrorCode.ONTOLOGY_NOT_UNDER_PARENT.value in _codes(errors)
-    assert all(e.error_type == logging.WARNING for e in errors if e.error_code == ErrorCode.ONTOLOGY_NOT_UNDER_PARENT)
+    assert ErrorCode.ONTOLOGY_NOT_UNDER_PARENT.value not in _codes(errors)
+    unverified = [e for e in errors if e.error_code == ErrorCode.ONTOLOGY_PARENT_UNVERIFIED]
+    assert unverified
+    assert all(e.error_type == logging.WARNING and e.context.get("unverified") for e in unverified)
 
 
 def test_recommend_flag_can_be_disabled() -> None:
