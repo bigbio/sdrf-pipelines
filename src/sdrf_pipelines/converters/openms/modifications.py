@@ -73,17 +73,14 @@ class ModificationConverter:
         ta_match = re.search("TA=(.+?)(;|$)", mod_string)
 
         if ta_match is None:
-            warning_message = "Warning no TA= specified. Setting to N-term or C-term if possible."
-            self.warnings[warning_message] = self.warnings.get(warning_message, 0) + 1
-
+            # TA is optional for a terminal modification that applies to any residue: the position says it all
             if "C-term" in pp:
                 return "C-term"
-            elif "N-term" in pp:
+            if "N-term" in pp:
                 return "N-term"
-            else:
-                warning_message = "Reassignment not possible. Skipping."
-                self.warnings[warning_message] = self.warnings.get(warning_message, 0) + 1
-                return ""
+            warning_message = "Warning no TA= specified and no terminal PP=. Reassignment not possible. Skipping."
+            self.warnings[warning_message] = self.warnings.get(warning_message, 0) + 1
+            return ""
 
         return ta_match.group(1)
 
