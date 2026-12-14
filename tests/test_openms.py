@@ -143,3 +143,28 @@ def test_non_unimod_modification_is_skipped_with_a_warning() -> None:
     )
     assert mods == "Oxidation (M)"
     assert any("MyCustomMod" in message for message in converter.warnings)
+
+
+@pytest.mark.parametrize(
+    "cell, expected",
+    [
+        ("NT=Acetyl;AC=UNIMOD:1;PP=Protein N-term;MT=Variable", "Acetyl (Protein N-term)"),
+        ("NT=Amidated;AC=UNIMOD:2;PP=Protein C-term;MT=Variable", "Amidated (Protein C-term)"),
+        ("NT=TMT6plex;AC=UNIMOD:737;PP=Any N-term;MT=Fixed", "TMT6plex (N-term)"),
+    ],
+)
+def test_terminal_position_without_ta_converts_without_a_warning(cell, expected) -> None:
+    """The specification makes TA optional for a terminal modification that applies to any residue."""
+    from sdrf_pipelines.converters.openms.modifications import ModificationConverter
+
+    converter = ModificationConverter()
+    assert converter.openms_ify_mods([cell]) == expected
+    assert converter.warnings == {}
+
+
+def test_no_ta_and_no_terminal_position_still_warns() -> None:
+    from sdrf_pipelines.converters.openms.modifications import ModificationConverter
+
+    converter = ModificationConverter()
+    assert converter.openms_ify_mods(["NT=Oxidation;AC=UNIMOD:35;MT=Variable"]) == ""
+    assert any("no TA=" in message for message in converter.warnings)

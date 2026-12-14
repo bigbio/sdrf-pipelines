@@ -1,5 +1,10 @@
 # History of changes for sdrf-pipelines
 
+## Unreleased
+
+### Bug fixes
+- OpenMS converter: a terminal modification without `TA=` (e.g. `NT=Acetyl;AC=UNIMOD:1;PP=Protein N-term`) converts without the "no TA= specified" warning. The specification makes `TA` optional for a terminal modification that applies to any residue. A modification with neither `TA=` nor a terminal `PP=` is still skipped with a warning.
+
 ## Version 2.0.0 (changes since 0.1.7)
 
 From this release, the major version of sdrf-pipelines follows the major version of the SDRF-Proteomics specification it implements: sdrf-pipelines 2.x implements SDRF-Proteomics 2.x. Minor and patch versions are independent of the specification.
