@@ -559,6 +559,10 @@ class Maxquant:
 
     def maxquant_ify_mods(self, sdrf_mods, mqconfdir):
         mod_pattern = re.compile(r"(.*?) \(")
+        new_title: list[str] = []
+        new_position: list[str] = []
+        new_name: list[str] = []
+        new_site: dict[str, list[str]] = {}
         if mqconfdir:
             mq_new_mods = mqconfdir + "modifications.local.xml"
             dT = parse(mq_new_mods)
@@ -611,101 +615,145 @@ class Maxquant:
                 continue
             name = re.search("NT=(.+?)(;|$)", m).group(1)
 
-            # workaround for missing PP in some sdrf
-            if re.search("PP=(.+?)(;|$)", m) is None:
-                pp = "anywhere"
+            for pp, aa in self._sites_and_positions(m):
+                self._add_maxquant_mod(
+                    m,
+                    name,
+                    pp,
+                    aa,
+                    oms_mods,
+                    mq_name,
+                    mq_title,
+                    mq_position,
+                    mq_site,
+                    new_name,
+                    new_title,
+                    new_position,
+                    new_site,
+                    mqconfdir,
+                )
+        oms_mods = ",".join(oms_mods)
+
+        return oms_mods
+
+    @staticmethod
+    def _sites_and_positions(mod: str) -> list[tuple[str, list[str]]]:
+        """(position, sites) pairs for one SDRF modification, positions in MaxQuant's lower-case form.
+
+        TA= holds residues, or N-term/C-term for a terminal site; PP= holds the position. A position
+        written in TA= (e.g. TA=Protein N-term, TA=K,Protein N-term) is read as the position of a
+        terminal site, the way the OpenMS conversion reads it.
+        """
+        pp_match = re.search("PP=(.+?)(;|$)", mod)
+        pp = (pp_match.group(1) if pp_match else "anywhere").replace(" ", "").replace("-", "").lower()
+        ta_match = re.search("TA=(.+?)(;|$)", mod)
+        if ta_match is None:
+            return [(pp, ["-"])]
+        residues: list[str] = []
+        out: list[tuple[str, list[str]]] = []
+        for token in (t.strip() for t in ta_match.group(1).split(",") if t.strip()):
+            key = token.replace(" ", "").replace("-", "").lower()
+            if key in ("nterm", "cterm"):
+                # Unimod site N-term/C-term: PP= gives the position (Protein or Any), default Any
+                end = key[0]
+                out.append((pp if pp in (f"protein{end}term", f"any{end}term") else f"any{end}term", ["-"]))
+            elif key in ("proteinnterm", "proteincterm", "anynterm", "anycterm"):
+                out.append((key, ["-"]))
             else:
-                pp = re.search("PP=(.+?)(;|$)", m).group(
-                    1
-                )  # one of [Anywhere, Protein N-term,Protein C-term,Any N-term,Any C-term,not C-term,not N-term
-            pp = pp.replace(" ", "").replace("-", "").lower()
+                residues.append(token)
+        if residues:
+            out.insert(0, (pp, residues))
+        return out
 
-            if re.search("TA=(.+?)(;|$)", m) is None:
-                aa = ["-"]
+    def _add_maxquant_mod(
+        self,
+        m,
+        name,
+        pp,
+        aa,
+        oms_mods,
+        mq_name,
+        mq_title,
+        mq_position,
+        mq_site,
+        new_name,
+        new_title,
+        new_position,
+        new_site,
+        mqconfdir,
+    ) -> None:
+        """Append the MaxQuant title for one (position, sites) part of an SDRF modification."""
+        if name.startswith("Label"):
+            if aa[0] == "K" and name == "Label:13C(6)15N(2)":
+                oms_mods.append("Lys8")
+            elif aa[0] == "K" and name == "Label:13C(6)":
+                oms_mods.append("Lys6")
+            elif aa[0] == "K" and name == "Label:2H(4)":
+                oms_mods.append("Lys4")
+            elif aa[0] == "R" and name == "Label:13C(6)15N(4)":
+                oms_mods.append("Arg10")
+            elif aa[0] == "R" and name == "Label:13C(6)":
+                oms_mods.append("Arg6")
             else:
-                ta = re.search("TA=(.+?)(;|$)", m).group(1)  # target amino-acid
-                if ta.lower() == "c-term":
-                    pp = "anycterm"
-                    aa = ["-"]
-                elif ta.lower() == "n-term":
-                    pp = "anynterm"
-                    aa = ["-"]
-                else:
-                    aa = ta.split(",")  # multiply target site e.g., S,T,Y
-            if name.startswith("Label"):
-                if aa[0] == "K" and name == "Label:13C(6)15N(2)":
-                    oms_mods.append("Lys8")
-                elif aa[0] == "K" and name == "Label:13C(6)":
-                    oms_mods.append("Lys6")
-                elif aa[0] == "K" and name == "Label:2H(4)":
-                    oms_mods.append("Lys4")
-                elif aa[0] == "R" and name == "Label:13C(6)15N(4)":
-                    oms_mods.append("Arg10")
-                elif aa[0] == "R" and name == "Label:13C(6)":
-                    oms_mods.append("Arg6")
-                else:
-                    warning_message = "modification is not supported in MaxQuant. skip " + m
-                    self.warnings[warning_message] = self.warnings.get(warning_message, 0) + 1
-                continue
+                warning_message = "modification is not supported in MaxQuant. skip " + m
+                self.warnings[warning_message] = self.warnings.get(warning_message, 0) + 1
+            return
 
-            if name.lower().startswith("tmt"):
-                if "-" in aa:
-                    if pp == "anycterm":
-                        name = name + "-" + "Cter"
-                    elif pp == "anynterm":
-                        name = name + "-" + "Nter"
-                else:
-                    name = name + "-"
-                    for s in aa:
-                        if s == "C":
-                            name = name + "Cys"
-                        elif s == "K":
-                            name = name + "Lys"
-                oms_mods.append(name)
-                continue
+        if name.lower().startswith("tmt"):
+            if "-" in aa:
+                if pp == "anycterm":
+                    name = name + "-" + "Cter"
+                elif pp == "anynterm":
+                    name = name + "-" + "Nter"
+            else:
+                name = name + "-"
+                for s in aa:
+                    if s == "C":
+                        name = name + "Cys"
+                    elif s == "K":
+                        name = name + "Lys"
+            oms_mods.append(name)
+            return
 
-            if name.lower().startswith("itraq"):
-                name = name.strip()
-                if "-" in aa:
-                    if pp == "anycterm":
-                        name = name + "-" + "Cter"
-                    elif pp == "anynterm":
-                        name = name + "-" + "Nter"
-                else:
-                    name = name + "-"
-                    for s in aa:
-                        if s == "K":
-                            name = name + "Lys"
-                        else:
-                            name = name + s
-                oms_mods.append(name)
-                continue
+        if name.lower().startswith("itraq"):
+            name = name.strip()
+            if "-" in aa:
+                if pp == "anycterm":
+                    name = name + "-" + "Cter"
+                elif pp == "anynterm":
+                    name = name + "-" + "Nter"
+            else:
+                name = name + "-"
+                for s in aa:
+                    if s == "K":
+                        name = name + "Lys"
+                    else:
+                        name = name + s
+            oms_mods.append(name)
+            return
 
-            if "->" not in name:
-                name = name.capitalize()
+        if "->" not in name:
+            name = name.capitalize()
 
-            if "Deamidated" == name:
-                name = "Deamidation"
+        if "Deamidated" == name:
+            name = "Deamidation"
 
-            if name.lower() in mq_name:
-                tag = 0
-                indexes = [i for i, x in enumerate(mq_name) if x == name.lower()]
+        if name.lower() in mq_name:
+            tag = 0
+            indexes = [i for i, x in enumerate(mq_name) if x == name.lower()]
+            # an SDRF residue without a position means anywhere; MaxQuant defines some residue
+            # modifications (e.g. Acetyl (K)) as not C-terminal or not N-terminal instead
+            accepted = (pp, "notcterm", "notnterm") if pp == "anywhere" and "-" not in aa else (pp,)
+            for wanted in accepted:
                 for index in indexes:
-                    if mq_position[index].lower() == pp and aa == mq_site[mq_title[index]]:
+                    if mq_position[index].lower() == wanted and aa == mq_site[mq_title[index]]:
                         tag = 1
                         oms_mods.append(mq_title[index])
                         break
                 if tag == 1:
-                    pass
-                elif mqconfdir:
-                    if name.lower() in new_name and new_position[new_name.index(name.lower())].lower() == pp:
-                        if aa == new_site[new_title[new_name.index(name.lower())]]:
-                            index = new_name.index(name.lower())
-                            oms_mods.append(new_title[index])
-                else:
-                    warning_message = "modification is not supported in MaxQuant. skip " + m
-                    self.warnings[warning_message] = self.warnings.get(warning_message, 0) + 1
-
+                    break
+            if tag == 1:
+                pass
             elif mqconfdir:
                 if name.lower() in new_name and new_position[new_name.index(name.lower())].lower() == pp:
                     if aa == new_site[new_title[new_name.index(name.lower())]]:
@@ -714,9 +762,15 @@ class Maxquant:
             else:
                 warning_message = "modification is not supported in MaxQuant. skip " + m
                 self.warnings[warning_message] = self.warnings.get(warning_message, 0) + 1
-        oms_mods = ",".join(oms_mods)
 
-        return oms_mods
+        elif mqconfdir:
+            if name.lower() in new_name and new_position[new_name.index(name.lower())].lower() == pp:
+                if aa == new_site[new_title[new_name.index(name.lower())]]:
+                    index = new_name.index(name.lower())
+                    oms_mods.append(new_title[index])
+        else:
+            warning_message = "modification is not supported in MaxQuant. skip " + m
+            self.warnings[warning_message] = self.warnings.get(warning_message, 0) + 1
 
     def maxquant_convert(
         self,
@@ -910,7 +964,7 @@ class Maxquant:
                 file2label[raw] = lt
 
             elif row["comment[label]"].startswith("SILAC"):
-                arr = sdrf[sdrf["comment[data file]"] == raw][label_cols].values
+                arr = sdrf[sdrf["comment[data file]"] == raw][label_cols].to_numpy(copy=True)  # edited in place below
                 silac_mod = file2mods[raw][1]
                 for i in range(arr.shape[0]):
                     for j in range(arr.shape[1]):

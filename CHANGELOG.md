@@ -1,5 +1,13 @@
 # History of changes for sdrf-pipelines
 
+## Unreleased
+
+### Bug fixes
+- MaxQuant converter: `TA=` is read as the site (residues, or `N-term`/`C-term`) and `PP=` as the position, the way the OpenMS converter reads them. `TA=N-term;PP=Protein N-term` now gives `Acetyl (Protein N-term)` instead of `Acetyl (N-term)`, and `TA=C-term;PP=Protein C-term` gives `Amidated (Protein C-term)`.
+- MaxQuant converter: a position written in `TA=` (`TA=Protein N-term`, `TA=K,Protein N-term`, any case) is read as the position of a terminal site instead of being skipped. About 1,100 files in bigbio/sdrf-annotated-datasets use this form for protein N-terminal acetylation.
+- MaxQuant converter: a residue modification without a position (e.g. `NT=Acetyl;TA=K`) matches MaxQuant's not-C-terminal or not-N-terminal definition (`Acetyl (K)`) when there is no definition for anywhere, instead of being skipped.
+- MaxQuant converter: SILAC files no longer fail with "assignment destination is read-only" under pandas copy-on-write.
+
 ## Version 2.0.0 (changes since 0.1.7)
 
 From this release, the major version of sdrf-pipelines follows the major version of the SDRF-Proteomics specification it implements: sdrf-pipelines 2.x implements SDRF-Proteomics 2.x. Minor and patch versions are independent of the specification.
