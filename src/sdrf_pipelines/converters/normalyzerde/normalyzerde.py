@@ -61,12 +61,10 @@ class NormalyzerDE:
         # Shorten down condition to QY only if present. Also replace '-' with '_' as reserved for comparisons.
         for con in condition:
             con = con.replace("-", "_")
-            if re.search("QY=.*", con) is not None:
-                match = re.search("QY=(.*)", con)
-                groupnew = match[1]
-                if groupnew.index(";") > 0:
-                    groupnew = groupnew[: groupnew.index(";")]
-                group.append(groupnew.replace(" ", "."))
+            # QY can be followed by other keys or be the last one in the cell
+            match = re.search("QY=([^;]*)", con)
+            if match is not None:
+                group.append(match[1].replace(" ", "."))
             else:
                 group.append(con.replace(" ", "."))
 
