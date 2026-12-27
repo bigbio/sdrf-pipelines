@@ -31,6 +31,7 @@ from sdrf_pipelines.converters.openms.utils import (
     parse_modification_type,
     parse_openms_label,
     parse_tolerance,
+    strip_outer_quotes,
 )
 from sdrf_pipelines.utils.utils import tsv_line
 
@@ -57,15 +58,15 @@ class OpenMS:
 
     @staticmethod
     def _partition_modifications(all_mods: list[str]) -> tuple[list[str], list[str]]:
-        """Partition raw SDRF modification entries into sorted fixed and variable lists."""
+        """Partition SDRF modification entries into sorted fixed and variable lists."""
         fixed_mods: list[str] = []
         var_mods: list[str] = []
         for mod in all_mods:
             mod_type = parse_modification_type(mod)
             if mod_type == "fixed":
-                fixed_mods.append(mod)
+                fixed_mods.append(strip_outer_quotes(mod))
             elif mod_type == "variable":
-                var_mods.append(mod)
+                var_mods.append(strip_outer_quotes(mod))
         return sorted(fixed_mods), sorted(var_mods)
 
     def openms_convert(

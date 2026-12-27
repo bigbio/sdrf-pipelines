@@ -14,6 +14,7 @@ from sdrf_pipelines.converters.openms.utils import (
     infer_tmtplex,
     parse_modification_type,
     parse_tolerance,
+    strip_outer_quotes,
 )
 
 test_functions = [
@@ -168,7 +169,22 @@ def test_non_unimod_modification_is_skipped_with_a_warning() -> None:
     ],
 )
 def test_parse_modification_type_valid_and_placeholders(mod_string: str, expected: str | None) -> None:
+    """Verify case-insensitive MT= parsing and null-placeholder handling."""
     assert parse_modification_type(mod_string) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw_value", "expected"),
+    [
+        ('"MT=VARIABLE;NT=Oxidation;AC=UNIMOD:35;TA=M"', "MT=VARIABLE;NT=Oxidation;AC=UNIMOD:35;TA=M"),
+        (' "MT=FIXED;NT=Carbamidomethyl;AC=UNIMOD:4;TA=C" ', "MT=FIXED;NT=Carbamidomethyl;AC=UNIMOD:4;TA=C"),
+        ("NT=Oxidation; MT=Variable; TA=M; AC=Unimod:35", "NT=Oxidation; MT=Variable; TA=M; AC=Unimod:35"),
+        ('"', '"'),
+    ],
+)
+def test_strip_outer_quotes(raw_value: str, expected: str) -> None:
+    """Verify balanced outer double quotes are removed while unquoted strings stay unchanged."""
+    assert strip_outer_quotes(raw_value) == expected
 
 
 @pytest.mark.parametrize(
@@ -188,5 +204,6 @@ def test_parse_modification_type_valid_and_placeholders(mod_string: str, expecte
     ],
 )
 def test_parse_modification_type_rejects_unsupported_or_malformed(mod_string: str) -> None:
-    with pytest.raises(ValueError):
+    """Verify unsupported, missing, empty, duplicate, and colliding MT= values raise ValueError."""
+    with pytest.raises(ValueError, match="MT"):
         parse_modification_type(mod_string)

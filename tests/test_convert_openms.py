@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from click.testing import CliRunner
 
 from sdrf_pipelines.parse_sdrf import cli
 
@@ -275,7 +276,7 @@ def _write_minimal_mod_sdrf(path: Path, rows: list[tuple[str, str, str, list[str
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def test_convert_openms_modification_type_case_insensitive_and_placeholders(on_tmpdir):
+def test_convert_openms_modification_type_case_insensitive_and_placeholders(on_tmpdir: Path) -> None:
     """Regression test for issue #405: MT= matching is case-insensitive and allows placeholders."""
     sdrf_path = on_tmpdir / "mt_case.sdrf.tsv"
     _write_minimal_mod_sdrf(
@@ -318,8 +319,7 @@ def test_convert_openms_modification_type_case_insensitive_and_placeholders(on_t
     assert "ERROR" not in result.output.upper(), result.output
     assert "WARNINGS=0" in result.output, result.output
 
-    with open(on_tmpdir / "openms.tsv", "r", encoding="utf-8") as f:
-        data_rows = [line.rstrip("\n").split("\t") for line in f.readlines()[1:]]
+    data_rows = [line.split("\t") for line in (on_tmpdir / "openms.tsv").read_text(encoding="utf-8").splitlines()[1:]]
 
     assert [(row[1], row[2], row[3]) for row in data_rows] == [
         ("F1.raw", "Carbamidomethyl (C)", "Oxidation (M)"),
@@ -328,7 +328,39 @@ def test_convert_openms_modification_type_case_insensitive_and_placeholders(on_t
     ]
 
 
-def test_convert_openms_uppercase_fixed_tmt_does_not_inject_default_variable_tmt(on_tmpdir):
+def test_convert_openms_strips_literal_outer_quotes_on_escaped_modifications(on_tmpdir: Path) -> None:
+    """Literal outer double quotes in escaped TSV modification cells must not leak into OpenMS TA= values."""
+    sdrf_path = on_tmpdir / "quoted_mod.sdrf.tsv"
+    _write_minimal_mod_sdrf(
+        sdrf_path,
+        [
+            (
+                "aa",
+                "F1.raw",
+                "label free sample",
+                ['"""MT=VARIABLE;NT=Oxidation;AC=UNIMOD:35;TA=M"""'],
+            ),
+            (
+                "bb",
+                "F2.raw",
+                "label free sample",
+                ["MT=VARIABLE;NT=Oxidation;AC=UNIMOD:35;TA=M"],
+            ),
+        ],
+    )
+
+    result = run_and_check_status_code(cli, ["convert-openms", "-s", str(sdrf_path)])
+    assert "ERROR" not in result.output.upper(), result.output
+    assert "WARNINGS=0" in result.output, result.output
+
+    data_rows = [line.split("\t") for line in (on_tmpdir / "openms.tsv").read_text(encoding="utf-8").splitlines()[1:]]
+    assert [(row[1], row[3]) for row in data_rows] == [
+        ("F1.raw", "Oxidation (M)"),
+        ("F2.raw", "Oxidation (M)"),
+    ]
+
+
+def test_convert_openms_uppercase_fixed_tmt_does_not_inject_default_variable_tmt(on_tmpdir: Path) -> None:
     """Uppercase MT=FIXED TMT modification must be recognized without triggering default variable TMT injection."""
     sdrf_path = on_tmpdir / "tmt_upper_mt.sdrf.tsv"
     _write_minimal_mod_sdrf(
@@ -359,8 +391,7 @@ def test_convert_openms_uppercase_fixed_tmt_does_not_inject_default_variable_tmt
     assert "ERROR" not in result.output.upper(), result.output
     assert "doesn't contain TMT modification" not in result.output, result.output
 
-    with open(on_tmpdir / "openms.tsv", "r", encoding="utf-8") as f:
-        data_rows = [line.rstrip("\n").split("\t") for line in f.readlines()[1:]]
+    data_rows = [line.split("\t") for line in (on_tmpdir / "openms.tsv").read_text(encoding="utf-8").splitlines()[1:]]
 
     assert len(data_rows) == 1
     assert data_rows[0][2] == "TMT6plex (N-term),TMT6plex (K)"
@@ -379,10 +410,8 @@ def test_convert_openms_uppercase_fixed_tmt_does_not_inject_default_variable_tmt
         "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=fixed;MT=variable",
     ],
 )
-def test_convert_openms_rejects_unsupported_modification_type(bad_mod: str, on_tmpdir):
+def test_convert_openms_rejects_unsupported_modification_type(bad_mod: str, on_tmpdir: Path) -> None:
     """Issue #405: unsupported or malformed MT= values must fail explicitly instead of vanishing."""
-    from click.testing import CliRunner
-
     sdrf_path = on_tmpdir / "bad_mt.sdrf.tsv"
     _write_minimal_mod_sdrf(
         sdrf_path,
