@@ -216,10 +216,7 @@ class TestSampleIdTrackerSuffixCollapse:
 
 
 def _write_minimal_mod_sdrf(path: Path, rows: list[tuple[str, str, str, list[str]]]) -> None:
-    """Write a minimal valid SDRF with one or more modification parameter columns.
-
-    Each row is ``(source_name, data_file, label, mod_values)``.
-    """
+    """Write a minimal valid SDRF with one or more modification parameter columns."""
     n_mod_cols = max(len(r[3]) for r in rows)
     header = [
         "source name",

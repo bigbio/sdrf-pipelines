@@ -24,16 +24,19 @@ def strip_outer_quotes(value: str) -> str:
 
 
 def parse_modification_type(mod_string: str) -> str | None:
-    """Parse and validate the ``MT=`` modification type from an SDRF modification cell.
+    """
+    Parse and validate the ``MT=`` modification type from an SDRF modification cell.
 
     Returns ``"fixed"`` or ``"variable"`` (case-insensitive), or ``None`` for SDRF reserved
-    null placeholders (``not available``, ``not applicable``) as well as empty/whitespace-only
-    strings (blank TSV cells are still rejected upfront by ``OpenMS.openms_convert``'s existing
-    null-cell guard).
+    null placeholders (``not available``, ``not applicable``) and empty/whitespace-only
+    strings (blank TSV cells are still rejected upfront by ``OpenMS.openms_convert``).
 
-    Raises:
-        ValueError: If a non-placeholder modification cell has no ``MT=`` field,
-            multiple ``MT=`` fields, or an unsupported ``MT=`` value.
+    Raises
+    ------
+    ValueError
+        If a non-placeholder modification cell has no ``MT=`` field, multiple ``MT=``
+        fields, or an unsupported ``MT=`` value.
+
     """
     cleaned = strip_outer_quotes(mod_string).strip()
 
