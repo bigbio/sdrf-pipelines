@@ -9,6 +9,61 @@ from sdrf_pipelines.converters.openms.constants import CHANNEL_MAP
 logger = logging.getLogger(__name__)
 
 
+SUPPORTED_MODIFICATION_TYPES = frozenset({"fixed", "variable"})
+_NULL_MODIFICATION_PLACEHOLDERS = frozenset({"", "not available", "not applicable"})
+_MIN_QUOTED_LEN = 2
+_MT_FIELD_RE = re.compile(r"(?:^|;)\s*MT\s*=\s*([^;]*)", flags=re.IGNORECASE)
+
+
+def strip_outer_quotes(value: str) -> str:
+    """Remove one balanced pair of outer double quotes when present, keeping unquoted text intact."""
+    stripped = value.strip()
+    if len(stripped) >= _MIN_QUOTED_LEN and stripped.startswith('"') and stripped.endswith('"'):
+        return stripped[1:-1].strip()
+    return value
+
+
+def parse_modification_type(mod_string: str) -> str | None:
+    """
+    Parse and validate the ``MT=`` modification type from an SDRF modification cell.
+
+    Returns ``"fixed"`` or ``"variable"`` (case-insensitive), or ``None`` for SDRF reserved
+    null placeholders (``not available``, ``not applicable``) and empty/whitespace-only
+    strings (blank TSV cells are still rejected upfront by ``OpenMS.openms_convert``).
+
+    Raises
+    ------
+    ValueError
+        If a non-placeholder modification cell has no ``MT=`` field, multiple ``MT=``
+        fields, or an unsupported ``MT=`` value.
+
+    """
+    cleaned = strip_outer_quotes(mod_string).strip()
+
+    if cleaned.casefold() in _NULL_MODIFICATION_PLACEHOLDERS:
+        return None
+
+    matches = _MT_FIELD_RE.findall(cleaned)
+    if not matches:
+        msg = (
+            f"Missing modification type (MT=) in modification parameters: {mod_string!r}. "
+            "Supported MT values for OpenMS are 'fixed' and 'variable'."
+        )
+        raise ValueError(msg)
+    if len(matches) > 1:
+        msg = f"Multiple modification type (MT=) entries in modification parameters: {mod_string!r}."
+        raise ValueError(msg)
+
+    mt_value = matches[0].strip().casefold()
+    if mt_value not in SUPPORTED_MODIFICATION_TYPES:
+        msg = (
+            f"Unsupported modification type {matches[0].strip()!r} in modification parameters: {mod_string!r}. "
+            "Supported MT values for OpenMS are 'fixed' and 'variable'."
+        )
+        raise ValueError(msg)
+    return mt_value
+
+
 def parse_openms_label(value: str) -> str:
     """Read a plain or NT-encoded channel name without discarding other rows."""
     match = re.search(r"(?:^|;)\s*NT=([^;]+)", value, flags=re.IGNORECASE)

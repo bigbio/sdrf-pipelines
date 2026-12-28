@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from click.testing import CliRunner
 
 from sdrf_pipelines.parse_sdrf import cli
 
@@ -212,3 +213,210 @@ class TestSampleIdTrackerSuffixCollapse:
         # an unrelated name in between must not disturb the mapping
         tracker.get_sample_info("Normal sample 1")
         assert tracker.get_sample_info("Tumor sample 1") == first
+
+
+def _write_minimal_mod_sdrf(path: Path, rows: list[tuple[str, str, str, list[str]]]) -> None:
+    """Write a minimal valid SDRF with one or more modification parameter columns."""
+    n_mod_cols = max(len(r[3]) for r in rows)
+    header = [
+        "source name",
+        "characteristics[organism]",
+        "characteristics[organism part]",
+        "characteristics[disease]",
+        "characteristics[biological replicate]",
+        "assay name",
+        "technology type",
+        "comment[proteomics data acquisition method]",
+        "comment[label]",
+        "comment[instrument]",
+        "comment[cleavage agent details]",
+        "comment[fraction identifier]",
+        "comment[data file]",
+        "comment[sdrf version]",
+        "comment[sdrf template]",
+        "comment[precursor mass tolerance]",
+        "comment[fragment mass tolerance]",
+        "comment[dissociation method]",
+        "comment[technical replicate]",
+        *(["comment[modification parameters]"] * n_mod_cols),
+        "factor value[disease]",
+    ]
+    lines = ["\t".join(header)]
+    for idx, (source_name, data_file, label, mod_values) in enumerate(rows, start=1):
+        lines.append(
+            "\t".join(
+                [
+                    source_name,
+                    "Homo sapiens",
+                    "liver",
+                    "normal",
+                    str(idx),
+                    f"run_{idx}",
+                    "proteomic profiling by mass spectrometry",
+                    "NT=Data-dependent acquisition;AC=PRIDE:0000627",
+                    label,
+                    "Q Exactive HF",
+                    "NT=Trypsin;AC=MS:1001251",
+                    "1",
+                    data_file,
+                    "v2.0.0",
+                    "ms-proteomics v2.0.0",
+                    "10 ppm",
+                    "0.02 Da",
+                    "NT=beam-type collision-induced dissociation;AC=MS:1000422",
+                    "1",
+                    *mod_values,
+                    "normal",
+                ]
+            )
+        )
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_convert_openms_modification_type_case_insensitive_and_placeholders(on_tmpdir: Path) -> None:
+    """Regression test for issue #405: MT= matching is case-insensitive and allows placeholders."""
+    sdrf_path = on_tmpdir / "mt_case.sdrf.tsv"
+    _write_minimal_mod_sdrf(
+        sdrf_path,
+        [
+            (
+                "aa",
+                "F1.raw",
+                "label free sample",
+                [
+                    "NT=Carbamidomethyl;AC=UNIMOD:4;TA=C;MT=FIXED",
+                    "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=VARIABLE",
+                    "not available",
+                ],
+            ),
+            (
+                "bb",
+                "F2.raw",
+                "label free sample",
+                [
+                    "NT=Carbamidomethyl;AC=UNIMOD:4;TA=C;MT=fixed",
+                    "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=variable",
+                    "not applicable",
+                ],
+            ),
+            (
+                "cc",
+                "F3.raw",
+                "label free sample",
+                [
+                    "NT=Carbamidomethyl; AC=UNIMOD:4; TA=C; mt = Fixed",
+                    "NT=Oxidation; AC=UNIMOD:35; TA=M; mt = VaRiAbLe",
+                    "not available",
+                ],
+            ),
+        ],
+    )
+
+    result = run_and_check_status_code(cli, ["convert-openms", "-s", str(sdrf_path)])
+    assert "ERROR" not in result.output.upper(), result.output
+    assert "WARNINGS=0" in result.output, result.output
+
+    data_rows = [line.split("\t") for line in (on_tmpdir / "openms.tsv").read_text(encoding="utf-8").splitlines()[1:]]
+
+    assert [(row[1], row[2], row[3]) for row in data_rows] == [
+        ("F1.raw", "Carbamidomethyl (C)", "Oxidation (M)"),
+        ("F2.raw", "Carbamidomethyl (C)", "Oxidation (M)"),
+        ("F3.raw", "Carbamidomethyl (C)", "Oxidation (M)"),
+    ]
+
+
+def test_convert_openms_strips_literal_outer_quotes_on_escaped_modifications(on_tmpdir: Path) -> None:
+    """Literal outer double quotes in escaped TSV modification cells must not leak into OpenMS TA= values."""
+    sdrf_path = on_tmpdir / "quoted_mod.sdrf.tsv"
+    _write_minimal_mod_sdrf(
+        sdrf_path,
+        [
+            (
+                "aa",
+                "F1.raw",
+                "label free sample",
+                ['"""MT=VARIABLE;NT=Oxidation;AC=UNIMOD:35;TA=M"""'],
+            ),
+            (
+                "bb",
+                "F2.raw",
+                "label free sample",
+                ["MT=VARIABLE;NT=Oxidation;AC=UNIMOD:35;TA=M"],
+            ),
+        ],
+    )
+
+    result = run_and_check_status_code(cli, ["convert-openms", "-s", str(sdrf_path)])
+    assert "ERROR" not in result.output.upper(), result.output
+    assert "WARNINGS=0" in result.output, result.output
+
+    data_rows = [line.split("\t") for line in (on_tmpdir / "openms.tsv").read_text(encoding="utf-8").splitlines()[1:]]
+    assert [(row[1], row[3]) for row in data_rows] == [
+        ("F1.raw", "Oxidation (M)"),
+        ("F2.raw", "Oxidation (M)"),
+    ]
+
+
+def test_convert_openms_uppercase_fixed_tmt_does_not_inject_default_variable_tmt(on_tmpdir: Path) -> None:
+    """Uppercase MT=FIXED TMT modification must be recognized without triggering default variable TMT injection."""
+    sdrf_path = on_tmpdir / "tmt_upper_mt.sdrf.tsv"
+    _write_minimal_mod_sdrf(
+        sdrf_path,
+        [
+            (
+                "aa",
+                "F1.raw",
+                "TMT126",
+                [
+                    "NT=TMT6plex;AC=UNIMOD:737;TA=K;MT=FIXED",
+                    "NT=TMT6plex;AC=UNIMOD:737;PP=Any N-term;MT=FIXED",
+                ],
+            ),
+            (
+                "bb",
+                "F1.raw",
+                "TMT127N",
+                [
+                    "NT=TMT6plex;AC=UNIMOD:737;TA=K;MT=FIXED",
+                    "NT=TMT6plex;AC=UNIMOD:737;PP=Any N-term;MT=FIXED",
+                ],
+            ),
+        ],
+    )
+
+    result = run_and_check_status_code(cli, ["convert-openms", "-s", str(sdrf_path)])
+    assert "ERROR" not in result.output.upper(), result.output
+    assert "doesn't contain TMT modification" not in result.output, result.output
+
+    data_rows = [line.split("\t") for line in (on_tmpdir / "openms.tsv").read_text(encoding="utf-8").splitlines()[1:]]
+
+    assert len(data_rows) == 1
+    assert data_rows[0][2] == "TMT6plex (N-term),TMT6plex (K)"
+    assert data_rows[0][3] == ""
+
+
+@pytest.mark.parametrize(
+    "bad_mod",
+    [
+        "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=annotated",
+        "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=custom",
+        "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=unknown",
+        "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=",
+        "NT=Oxidation;AC=UNIMOD:35;TA=M",
+        "NT=Oxidation;AC=UNIMOD:35;TA=M;CMT=variable",
+        "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=fixed;MT=variable",
+    ],
+)
+def test_convert_openms_rejects_unsupported_modification_type(bad_mod: str, on_tmpdir: Path) -> None:
+    """Issue #405: unsupported or malformed MT= values must fail explicitly instead of vanishing."""
+    sdrf_path = on_tmpdir / "bad_mt.sdrf.tsv"
+    _write_minimal_mod_sdrf(
+        sdrf_path,
+        [("aa", "F1.raw", "label free sample", [bad_mod])],
+    )
+
+    runner = CliRunner()
+    result = runner.invoke(cli, ["convert-openms", "-s", str(sdrf_path)])
+    assert result.exit_code != 0
+    assert isinstance(result.exception, ValueError)
+    assert "MT" in str(result.exception)

@@ -28,8 +28,10 @@ from sdrf_pipelines.converters.openms.utils import (
     FileToColumnEntries,
     infer_itraqplex,
     infer_tmtplex,
+    parse_modification_type,
     parse_openms_label,
     parse_tolerance,
+    strip_outer_quotes,
 )
 from sdrf_pipelines.utils.utils import tsv_line
 
@@ -53,6 +55,19 @@ class OpenMS:
     def openms_ify_mods(self, sdrf_mods):
         """Convert SDRF modifications to OpenMS notation."""
         return self._mod_converter.openms_ify_mods(sdrf_mods)
+
+    @staticmethod
+    def _partition_modifications(all_mods: list[str]) -> tuple[list[str], list[str]]:
+        """Partition SDRF modification entries into sorted fixed and variable lists."""
+        fixed_mods: list[str] = []
+        var_mods: list[str] = []
+        for mod in all_mods:
+            mod_type = parse_modification_type(mod)
+            if mod_type == "fixed":
+                fixed_mods.append(strip_outer_quotes(mod))
+            elif mod_type == "variable":
+                var_mods.append(strip_outer_quotes(mod))
+        return sorted(fixed_mods), sorted(var_mods)
 
     def openms_convert(
         self,
@@ -119,9 +134,7 @@ class OpenMS:
             source_name = str(row["source name"]).strip()
 
             # Extract modifications
-            all_mods = list(row[mod_cols])
-            var_mods = sorted([m for m in all_mods if "MT=variable" in m or "MT=Variable" in m])
-            fixed_mods = sorted([m for m in all_mods if "MT=fixed" in m or "MT=Fixed" in m])
+            fixed_mods, var_mods = self._partition_modifications(list(row[mod_cols]))
 
             if verbose:
                 print(row)

@@ -12,7 +12,9 @@ from sdrf_pipelines.converters.openms.utils import (
     get_openms_file_name,
     infer_itraqplex,
     infer_tmtplex,
+    parse_modification_type,
     parse_tolerance,
+    strip_outer_quotes,
 )
 
 test_functions = [
@@ -143,3 +145,65 @@ def test_non_unimod_modification_is_skipped_with_a_warning() -> None:
     )
     assert mods == "Oxidation (M)"
     assert any("MyCustomMod" in message for message in converter.warnings)
+
+
+@pytest.mark.parametrize(
+    ("mod_string", "expected"),
+    [
+        ("NT=Oxidation;AC=UNIMOD:35;TA=M;MT=variable", "variable"),
+        ("NT=Oxidation;AC=UNIMOD:35;TA=M;MT=Variable", "variable"),
+        ("NT=Oxidation;AC=UNIMOD:35;TA=M;MT=VARIABLE", "variable"),
+        ("NT=Oxidation;AC=UNIMOD:35;TA=M;mt=VaRiAbLe", "variable"),
+        ("NT=Carbamidomethyl;AC=UNIMOD:4;TA=C;MT=fixed", "fixed"),
+        ("NT=Carbamidomethyl;AC=UNIMOD:4;TA=C;MT=Fixed", "fixed"),
+        ("NT=Carbamidomethyl;AC=UNIMOD:4;TA=C;MT=FIXED", "fixed"),
+        ("NT=Carbamidomethyl; MT = FIXED ; TA=C; AC=UNIMOD:4", "fixed"),
+        ("MT=VARIABLE;NT=Oxidation;AC=UNIMOD:35;TA=M", "variable"),
+        ('"NT=Oxidation;AC=UNIMOD:35;TA=M;MT=VARIABLE"', "variable"),
+        ("", None),
+        ("   ", None),
+        ("not available", None),
+        ("Not Available", None),
+        ("not applicable", None),
+        ("NOT APPLICABLE", None),
+    ],
+)
+def test_parse_modification_type_valid_and_placeholders(mod_string: str, expected: str | None) -> None:
+    """Verify case-insensitive MT= parsing and null-placeholder handling."""
+    assert parse_modification_type(mod_string) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw_value", "expected"),
+    [
+        ('"MT=VARIABLE;NT=Oxidation;AC=UNIMOD:35;TA=M"', "MT=VARIABLE;NT=Oxidation;AC=UNIMOD:35;TA=M"),
+        (' "MT=FIXED;NT=Carbamidomethyl;AC=UNIMOD:4;TA=C" ', "MT=FIXED;NT=Carbamidomethyl;AC=UNIMOD:4;TA=C"),
+        ("NT=Oxidation; MT=Variable; TA=M; AC=Unimod:35", "NT=Oxidation; MT=Variable; TA=M; AC=Unimod:35"),
+        ('"', '"'),
+    ],
+)
+def test_strip_outer_quotes(raw_value: str, expected: str) -> None:
+    """Verify balanced outer double quotes are removed while unquoted strings stay unchanged."""
+    assert strip_outer_quotes(raw_value) == expected
+
+
+@pytest.mark.parametrize(
+    "mod_string",
+    [
+        "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=annotated",
+        "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=Annotated",
+        "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=custom",
+        "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=unknown",
+        "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=",
+        "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=   ;",
+        "NT=Oxidation;AC=UNIMOD:35;TA=M",
+        "NT=Oxidation;AC=UNIMOD:35;TA=M;CMT=variable",
+        "NT=TMT=fixed;AC=UNIMOD:737;TA=K",
+        "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=fixed;MT=variable",
+        "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=fixed;MT=FIXED",
+    ],
+)
+def test_parse_modification_type_rejects_unsupported_or_malformed(mod_string: str) -> None:
+    """Verify unsupported, missing, empty, duplicate, and colliding MT= values raise ValueError."""
+    with pytest.raises(ValueError, match="MT"):
+        parse_modification_type(mod_string)
